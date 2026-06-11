@@ -657,18 +657,20 @@
     }
   }
 
-  // SOLDIER — straight rows beneath the tower (ranks fill left→right, then stack down).
+  // SOLDIER — straight rows NORTH of the tower (ranks fill left→right, then stack UP toward
+  // the wall). They read as front-line guards facing the gates, and don't crowd the Ranger
+  // blob to the south.
   function formationRows(p, n, L) {
     const gap = dayElfGap();
     const perRow = 6;
-    const startY = p.y + CONFIG.PORTAL.radius + gap * 0.7;
+    const startY = p.y - CONFIG.PORTAL.radius - gap * 0.7;
     for (let i = 0; i < n; i++) {
       const row = Math.floor(i / perRow);
       const inRow = Math.min(perRow, n - row * perRow);
       const col = i % perRow;
       const x = p.x + (col - (inRow - 1) / 2) * gap;
-      const y = startY + row * gap;
-      if (y > VH - 10) break;
+      const y = startY - row * gap;
+      if (y < CONFIG.ZONES.wall.y0) break;   // don't spill past the wall into the battlefield
       drawElfAt(x, y, p.key, L);
     }
   }
