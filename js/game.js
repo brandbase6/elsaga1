@@ -2671,6 +2671,7 @@
       }
 
       const tgt = nearestEnemyInZone(f);
+      f._tgt = tgt || null;        // remembered so the sprite can face its target while firing
       if (tgt) {
         const reach = (st.mode === 'ranged' ? st.range : st.meleeReach) * (f.legionKey === 'ranger' ? rangerReachMult : 1);
         const d = dist(f.x, f.y, tgt.x, tgt.y);
@@ -3074,8 +3075,36 @@
   }
 
   /* --- Draw combat entities (called from draw() when a fight is live) --- */
+  // Per-unit facing + attack-flip for sprites (no effect on gameplay). Eases the
+  // unit's heading toward its target (or its movement direction), and lights the
+  // _attack frame for a short beat whenever its attack cooldown resets (= it just
+  // struck). Returns { angle, attacking }. Stashes its own bookkeeping on the unit.
+  const ATK_FLASH = 0.18;          // seconds the attack frame shows per strike
+  const ELF_SPRITE_SIZE = 34;      // on-screen px for an elf sprite (body blob was ~20px)
+  const ENEMY_SPRITE_SCALE = 2.3;  // enemy sprite px = def.radius × this (grunt≈60, troll≈87)
+  function spriteFacing(u, dt, tx, ty) {
+    const S = state.combat;
+    let th = (u._heading == null) ? Math.PI / 2 : u._heading;   // default: face "down"
+    if (tx != null && (tx !== u.x || ty !== u.y)) {
+      th = Math.atan2(ty - u.y, tx - u.x);                      // face an explicit target
+    } else {
+      const dx = u.x - (u._px == null ? u.x : u._px);
+      const dy = u.y - (u._py == null ? u.y : u._py);
+      if (dx * dx + dy * dy > 0.09) th = Math.atan2(dy, dx);    // else face movement
+    }
+    if (u._heading == null) u._heading = th;
+    let d = th - u._heading; d = Math.atan2(Math.sin(d), Math.cos(d));   // shortest turn
+    u._heading += d * Math.min(1, 12 * dt);
+    u._px = u.x; u._py = u.y;
+    if (u._prevAtkCd != null && u.atkCd > u._prevAtkCd + 0.001) u._atkUntil = S.t + ATK_FLASH;
+    u._prevAtkCd = u.atkCd;
+    return { angle: u._heading, attacking: S.t < (u._atkUntil || 0) };
+  }
+
   function drawCombat() {
     const S = state.combat; if (!S) return;
+    const dt = Math.max(0, Math.min(0.05, S.t - (S._lastDrawT == null ? S.t : S._lastDrawT)));
+    S._lastDrawT = S.t;
 
     // Dark teleport Out markers: an exact copy of the In tower (diamond + "OUT" +
     // matching number badge), plus the AoE ring and the link line to its In tower.
@@ -3131,26 +3160,40 @@
     }
     ctx.globalAlpha = 1;
 
-    // fighters (live elves)
+    // fighters (live elves) — sprite (rotated to face its target, attack frame while
+    // firing) when art is present, else the original procedural elf.
     for (const f of S.fighters) {
-      drawElf(f.x, f.y, CONFIG.LEGIONS[f.legionKey]);
+      const tg = (f._tgt && f._tgt.hp > 0) ? f._tgt : null;
+      const fc = spriteFacing(f, dt, tg ? tg.x : null, tg ? tg.y : null);
+      if (!ELSprites.drawUnit(ctx, f.legionKey, f.x, f.y, fc.angle, fc.attacking, ELF_SPRITE_SIZE)) {
+        drawElf(f.x, f.y, CONFIG.LEGIONS[f.legionKey]);
+      }
       if (f.hp < f.maxHp) hpBar(f.x, f.y - 16, 22, 4, f.hp / f.maxHp, '#6cc24a', '#d9484a');
       if (f.stunCd > 0) text('✦', f.x, f.y - 20, 16, '#ffe27a');   // Troll-slam stun marker
     }
 
-    // enemies
+    // enemies — sprite (rotated to face its march/target, attack frame while striking)
+    // when art is present and the enemy isn't frozen; else the original circle (which
+    // also carries the freeze recolor). Slam ring + HP bar are always-on gameplay tells.
     for (const e of S.enemies) {
       const frozen = e.frozenCd > 0;
-      // Frozen enemies: PURPLE if frozen by an OUT freeze-nova, else white (Cold-Storm freeze).
-      ctx.fillStyle = frozen ? (e.hazeFrozen ? '#a04fd0' : '#eaf6ff') : e.def.color;
-      ctx.strokeStyle = frozen ? (e.hazeFrozen ? '#d9a8ff' : '#9fd8ff') : 'rgba(0,0,0,0.6)'; ctx.lineWidth = e.def.slam ? 4 : 2;
-      ctx.beginPath(); ctx.arc(e.x, e.y, e.def.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Troll: faint ring showing its slam radius + a heavy inner core so it reads as a bruiser
+      const key = e.def.sprite || (e.def.slam ? 'troll' : 'grunt');
+      const ec = spriteFacing(e, dt, null, null);
+      const drew = !frozen && ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, e.def.radius * ENEMY_SPRITE_SCALE);
+      if (!drew) {
+        // procedural body — also the frozen recolor: PURPLE = OUT freeze-nova, white = Cold-Storm.
+        ctx.fillStyle = frozen ? (e.hazeFrozen ? '#a04fd0' : '#eaf6ff') : e.def.color;
+        ctx.strokeStyle = frozen ? (e.hazeFrozen ? '#d9a8ff' : '#9fd8ff') : 'rgba(0,0,0,0.6)'; ctx.lineWidth = e.def.slam ? 4 : 2;
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.def.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (e.def.slam) {       // heavy inner core so the troll reads as a bruiser
+          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.beginPath(); ctx.arc(e.x, e.y, e.def.radius * 0.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // Troll slam-radius ring — a gameplay tell, drawn with the sprite or circle alike.
       if (e.def.slam) {
         ctx.strokeStyle = 'rgba(200,155,255,0.35)'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(e.x, e.y, e.def.slam.radius, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.beginPath(); ctx.arc(e.x, e.y, e.def.radius * 0.5, 0, Math.PI * 2); ctx.fill();
       }
       if (frozen) text('❄', e.x, e.y, 18, e.hazeFrozen ? '#6a1f9a' : '#3a6ea5');   // frost mark
       const bw = e.def.slam ? 44 : 30;

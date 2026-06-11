@@ -169,12 +169,12 @@ const CONFIG = {
     // hp set to the §12 yardstick (100); per-day scaling below ramps it up.
     enemies: {
       grunt: { name: 'Grunt Orc', hp: 150, dmg: 20, attackRate: 2.0, speed: 60,
-               radius: 26, color: '#6f8a3c', layer: 'ground', meleeRange: 40 },
+               radius: 26, color: '#6f8a3c', layer: 'ground', meleeRange: 40, sprite: 'grunt' },
       // War Troll (§13): beefy + slow. Instead of a normal hit it casts a SMALL-radius
       // AoE "slam" every `attackRate` sec that does one Grunt-strike of damage (low DPS)
       // but KNOCKS BACK and STUNS (can't attack) every elf caught in the blast.
       troll: { name: 'War Troll', hp: 700, dmg: 20, attackRate: 3.0, speed: 36,
-               radius: 38, color: '#7a5a8c', layer: 'ground', meleeRange: 70,
+               radius: 38, color: '#7a5a8c', layer: 'ground', meleeRange: 70, sprite: 'troll',
                slam: { radius: 90, knockback: 26, stunSec: 1.5 } },
     },
     // Test wave: base counts on day 1, then they GROW each night (§13.5).
