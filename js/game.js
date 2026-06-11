@@ -460,23 +460,10 @@
     if (n <= 0) return;
     const L = CONFIG.LEGIONS[t.legionKey];
     const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
-    const r0 = 34 * TS + 22;             // just outside the (scaled) diamond
-    if (t.legionKey === 'soldier') {
-      // straight rows below the tower (ranks)
-      const perRow = 4;
-      for (let i = 0; i < n; i++) {
-        const row = Math.floor(i / perRow);
-        const inRow = Math.min(perRow, n - row * perRow);
-        const col = i % perRow;
-        drawElf(t.x + (col - (inRow - 1) / 2) * 18, t.y + r0 + row * 18, L);
-      }
-    } else {
-      // High → ring; Dark → ring of up to 8 (circular cluster) — both encircle the tower
-      for (let i = 0; i < n; i++) {
-        const a = (2 * Math.PI * i) / Math.max(1, n) - Math.PI / 2;
-        drawElf(t.x + Math.cos(a) * r0, t.y + Math.sin(a) * r0, L);
-      }
-    }
+    const gap = dayElfGap();
+    // surround the (scaled) diamond as a size-aware cluster, matching the combat layout
+    const pos = clusterPositions(t.x, t.y, n, gap, 34 * TS + gap * 0.5);
+    for (let i = 0; i < n; i++) drawElfAt(pos[i].x, pos[i].y, t.legionKey, L);
   }
 
   /* Ghost preview during placement: green = valid spot, red = invalid. */
@@ -648,19 +635,22 @@
     }[p.key] || formationEncircle)(p, n, L);
   }
 
-  const ELF_GAP = 20;   // spacing between elf figures
+  // spacing between idle elf figures — scales with the sprite size (falls back to ~20 for
+  // the small procedural figures when no sprite is loaded). Mirrors the combat elfSpacing.
+  function dayElfGap() { return (window.ELSprites && ELSprites.ready('high')) ? elfSpacing() : 20; }
 
   // HIGH — concentric rings centered on the tower, evenly distributed.
   function formationEncircle(p, n, L) {
-    const r0 = CONFIG.PORTAL.radius + 22;
+    const gap = dayElfGap();
+    const r0 = CONFIG.PORTAL.radius + gap * 0.7;
     let placed = 0, ring = 0;
     while (placed < n) {
-      const radius = r0 + ring * ELF_GAP;
-      const cap = Math.max(6, Math.floor((2 * Math.PI * radius) / ELF_GAP));
+      const radius = r0 + ring * gap;
+      const cap = Math.max(6, Math.floor((2 * Math.PI * radius) / gap));
       const here = Math.min(cap, n - placed);
       for (let i = 0; i < here; i++) {
         const a = (2 * Math.PI * i) / here - Math.PI / 2 + ring * 0.4; // stagger rings
-        drawElf(p.x + Math.cos(a) * radius, p.y + Math.sin(a) * radius, L);
+        drawElfAt(p.x + Math.cos(a) * radius, p.y + Math.sin(a) * radius, p.key, L);
       }
       placed += here; ring++;
       if (ring > 20) break;
@@ -669,23 +659,25 @@
 
   // SOLDIER — straight rows beneath the tower (ranks fill left→right, then stack down).
   function formationRows(p, n, L) {
+    const gap = dayElfGap();
     const perRow = 6;
-    const startY = p.y + CONFIG.PORTAL.radius + 20;
+    const startY = p.y + CONFIG.PORTAL.radius + gap * 0.7;
     for (let i = 0; i < n; i++) {
       const row = Math.floor(i / perRow);
       const inRow = Math.min(perRow, n - row * perRow);
       const col = i % perRow;
-      const x = p.x + (col - (inRow - 1) / 2) * ELF_GAP;
-      const y = startY + row * ELF_GAP;
+      const x = p.x + (col - (inRow - 1) / 2) * gap;
+      const y = startY + row * gap;
       if (y > VH - 10) break;
-      drawElf(x, y, L);
+      drawElfAt(x, y, p.key, L);
     }
   }
 
   // DARK — clusters of 8 (a ringed octet); clusters orbit the tower as count grows.
   function formationClusters(p, n, L) {
+    const gap = dayElfGap();
     const clusterCount = Math.ceil(n / 8);
-    const orbit = CONFIG.PORTAL.radius + 42;
+    const orbit = CONFIG.PORTAL.radius + gap * 1.2;
     for (let c = 0; c < clusterCount; c++) {
       // cluster center placed evenly around the tower
       const ca = (2 * Math.PI * c) / Math.max(1, clusterCount) - Math.PI / 2;
@@ -694,21 +686,22 @@
       const here = Math.min(8, n - c * 8);
       for (let i = 0; i < here; i++) {
         const a = (2 * Math.PI * i) / here;
-        drawElf(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14, L);
+        drawElfAt(cx + Math.cos(a) * gap * 0.7, cy + Math.sin(a) * gap * 0.7, p.key, L);
       }
     }
   }
 
   // RANGER — one growing circular blob, packed via a sunflower/phyllotaxis spiral.
   function formationBlob(p, n, L) {
+    const gap = dayElfGap();
     const golden = Math.PI * (3 - Math.sqrt(5));
-    const base = CONFIG.PORTAL.radius + 6;
+    const base = CONFIG.PORTAL.radius + gap * 0.3;
     for (let i = 0; i < n; i++) {
-      const radius = base + ELF_GAP * 0.62 * Math.sqrt(i);
+      const radius = base + gap * 0.62 * Math.sqrt(i);
       const a = i * golden;
       const y = p.y + Math.sin(a) * radius;
       if (y > VH - 10) continue;
-      drawElf(p.x + Math.cos(a) * radius, y, L);
+      drawElfAt(p.x + Math.cos(a) * radius, y, p.key, L);
     }
   }
 
@@ -731,6 +724,17 @@
     ctx.fillStyle = L.accent;
     ctx.beginPath(); ctx.arc(0, 2, 2, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
+  }
+
+  // One DAY-phase elf at (x,y): the legion SPRITE (idle, facing up as if on watch toward
+  // the battlefield) when loaded, else the small procedural figure. Used by the portal +
+  // tower idle formations so they match the combat sprites.
+  function drawElfAt(x, y, legionKey, L) {
+    if (window.ELSprites && ELSprites.ready(legionKey)) {
+      ELSprites.drawUnit(ctx, legionKey, x, y, -Math.PI / 2, false, (window.ELSpriteCfg && window.ELSpriteCfg.elfSize) || 60);
+    } else {
+      drawElf(x, y, L);
+    }
   }
 
   function drawNameChip(cx, topY, line1, line2) {
