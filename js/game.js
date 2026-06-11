@@ -405,8 +405,10 @@
       // where live fighters are drawn by drawCombat() instead)
       if (!t.building && !state.combat) drawTowerAssigned(t);
 
-      // tower diamond
-      const s = 34;
+      // tower diamond (visual only; collision/aura are separate). TS scales the whole
+      // tower icon — diamond + glyph — without touching gameplay. Live-tunable.
+      const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
+      const s = 34 * TS;
       ctx.save();
       ctx.translate(t.x, t.y); ctx.rotate(Math.PI / 4);
       ctx.fillStyle = t.building ? '#5a4a3a' : hexToRGBA(L.color, 0.95);
@@ -425,11 +427,11 @@
       // Dark teleport IN tower (when built) shows the "IN" word + its tracking
       // number badge instead, so it reads identically to its OUT copy.
       if (def.ignoreRules && !t.building) {
-        text('IN', t.x, t.y - 14, 24, def.glyphColor);
-        drawTeleportBadge(t.x, t.y + 14, inTowerNumber(t));
+        text('IN', t.x, t.y - 14 * TS, 24 * TS, def.glyphColor);
+        drawTeleportBadge(t.x, t.y + 14 * TS, inTowerNumber(t));
       } else {
         ctx.globalAlpha = t.building ? 0.5 : 1;
-        text(def.icon, t.x, t.y - 2, 30, t.building ? '#cbb' : def.glyphColor);
+        text(def.icon, t.x, t.y - 2 * TS, 30 * TS, t.building ? '#cbb' : def.glyphColor);
         ctx.globalAlpha = 1;
       }
 
@@ -3083,7 +3085,7 @@
   // Sprite display sizes — mutable so they can be tuned live from the console, e.g.
   // ELSpriteCfg.elfSize = 110  ·  ELSpriteCfg.enemyScale.grunt = 6. elfSize = elf draw px;
   // an enemy's draw px = its def.radius × enemyScale[spriteKey] (per-type so grunt/troll size apart).
-  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 110, enemyScale: { grunt: 6.0, troll: 6.0 } };
+  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 148, enemyScale: { grunt: 6.0, troll: 6.0 }, towerScale: 1.25 };
   function spriteFacing(u, dt, tx, ty) {
     const S = state.combat;
     let th = (u._heading == null) ? Math.PI / 2 : u._heading;   // default: face "down"
