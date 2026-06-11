@@ -3080,8 +3080,9 @@
   // _attack frame for a short beat whenever its attack cooldown resets (= it just
   // struck). Returns { angle, attacking }. Stashes its own bookkeeping on the unit.
   const ATK_FLASH = 0.18;          // seconds the attack frame shows per strike
-  const ELF_SPRITE_SIZE = 34;      // on-screen px for an elf sprite (body blob was ~20px)
-  const ENEMY_SPRITE_SCALE = 2.3;  // enemy sprite px = def.radius × this (grunt≈60, troll≈87)
+  // Sprite display sizes — mutable so they can be tuned live from the console
+  // (e.g. ELSpriteCfg.elfSize = 70). elfSize = elf draw px; enemyScale × def.radius = enemy draw px.
+  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 60, enemyScale: 4.0 };
   function spriteFacing(u, dt, tx, ty) {
     const S = state.combat;
     let th = (u._heading == null) ? Math.PI / 2 : u._heading;   // default: face "down"
@@ -3165,7 +3166,7 @@
     for (const f of S.fighters) {
       const tg = (f._tgt && f._tgt.hp > 0) ? f._tgt : null;
       const fc = spriteFacing(f, dt, tg ? tg.x : null, tg ? tg.y : null);
-      if (!ELSprites.drawUnit(ctx, f.legionKey, f.x, f.y, fc.angle, fc.attacking, ELF_SPRITE_SIZE)) {
+      if (!ELSprites.drawUnit(ctx, f.legionKey, f.x, f.y, fc.angle, fc.attacking, window.ELSpriteCfg.elfSize)) {
         drawElf(f.x, f.y, CONFIG.LEGIONS[f.legionKey]);
       }
       if (f.hp < f.maxHp) hpBar(f.x, f.y - 16, 22, 4, f.hp / f.maxHp, '#6cc24a', '#d9484a');
@@ -3179,7 +3180,7 @@
       const frozen = e.frozenCd > 0;
       const key = e.def.sprite || (e.def.slam ? 'troll' : 'grunt');
       const ec = spriteFacing(e, dt, null, null);
-      const drew = !frozen && ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, e.def.radius * ENEMY_SPRITE_SCALE);
+      const drew = !frozen && ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, e.def.radius * window.ELSpriteCfg.enemyScale);
       if (!drew) {
         // procedural body — also the frozen recolor: PURPLE = OUT freeze-nova, white = Cold-Storm.
         ctx.fillStyle = frozen ? (e.hazeFrozen ? '#a04fd0' : '#eaf6ff') : e.def.color;
