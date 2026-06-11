@@ -2685,6 +2685,19 @@
     if (d > f.leash) { const k = f.leash / d; f.x = f.ax + (f.x - f.ax) * k; f.y = f.ay + (f.y - f.ay) * k; }
   }
 
+  // Extra melee stand-off vs BIG slam bruisers (Trolls): their SPRITE is far larger than
+  // their collision radius, so melee elves would walk under it and vanish. Stop them at the
+  // troll's visible body edge instead — but still INSIDE its slam reach, so the troll still
+  // slams them and the fight is unchanged. Scales with the troll's sprite size. Returns 0 for
+  // everything else (grunts keep engaging at their normal range so they still get blocked).
+  function enemyStandoff(tgt) {
+    if (!tgt.def || !tgt.def.slam) return 0;
+    const key = tgt.def.sprite || 'troll';
+    const esc = (window.ELSpriteCfg && window.ELSpriteCfg.enemyScale && window.ELSpriteCfg.enemyScale[key]) || 4;
+    const bodyR = tgt.def.radius * esc * 0.35;          // ~ visible sprite-body radius
+    return Math.min(bodyR, tgt.def.slam.radius - 8);    // never beyond slam reach
+  }
+
   function updateFighters(dt) {
     const S = state.combat;
     const rangerReachMult = 1;   // ranger bow reach is fixed now (Market AoE buff removed)
@@ -2708,7 +2721,9 @@
       const tgt = nearestEnemyInZone(f);
       f._tgt = tgt || null;        // remembered so the sprite can face its target while firing
       if (tgt) {
-        const reach = (st.mode === 'ranged' ? st.range : st.meleeReach) * (f.legionKey === 'ranger' ? rangerReachMult : 1);
+        const baseReach = (st.mode === 'ranged' ? st.range : st.meleeReach) * (f.legionKey === 'ranger' ? rangerReachMult : 1);
+        // melee: keep clear of a big troll's sprite (stand at its edge), else the base reach
+        const reach = st.mode === 'ranged' ? baseReach : Math.max(baseReach, enemyStandoff(tgt));
         const d = dist(f.x, f.y, tgt.x, tgt.y);
         if (d <= reach) {
           if (f.stunCd > 0) continue;                 // stunned by a Troll slam → can't attack
