@@ -1115,7 +1115,10 @@
     portal.assignments.push({ task, count: n, refund });
     state.pendingTask = null;
     renderHUD();
-    openSheet(portal); draw();
+    // QoL: if that assignment emptied the loose pool, auto-close the menu (one less click —
+    // the player almost always just sent everyone). Reopen the portal anytime to add more.
+    if (portal.loose <= 0) closeSheet(); else openSheet(portal);
+    draw();
   };
 
   /* =========================================================================
@@ -1826,7 +1829,9 @@
         pp.loose -= take;
         tower[field] += take;
         renderHUD();
-        if (andClose) closeSheet();                 // QoL: nothing left to do → close the tower menu
+        // QoL: close the tower menu when told to (tower filled) OR when the loose pool is now
+        // empty (nothing left to send) — saves the extra click.
+        if (andClose || pp.loose <= 0) closeSheet();
         else { openTowerSheet(tower); draw(); }
       };
 
@@ -2103,7 +2108,11 @@
 
   // Spacing between formed-up elves — scales with the elf SPRITE size so big elves don't
   // pile on top of each other (tunable live via ELSpriteCfg.elfSize).
-  function elfSpacing() { return Math.max(28, ((window.ELSpriteCfg && window.ELSpriteCfg.elfSize) || 60) * 0.40); }
+  function elfSpacing() {
+    const cfg = window.ELSpriteCfg;
+    if (cfg && cfg.formationGap != null) return cfg.formationGap;            // explicit override (live-tunable)
+    return Math.max(28, ((cfg && cfg.elfSize) || 60) * 0.40);                // default: auto-scales with sprite size
+  }
   // Even-spaced positions filling a DISK around (cx,cy): concentric rings starting at r0,
   // each ring spaced `spacing` apart and holding as many as fit. Used so N elves surround a
   // portal/tower as a tidy cluster sized to the units (instead of one overcrowded ring).
@@ -3134,7 +3143,9 @@
   // Sprite display sizes — mutable so they can be tuned live from the console, e.g.
   // ELSpriteCfg.elfSize = 110  ·  ELSpriteCfg.enemyScale.grunt = 6. elfSize = elf draw px;
   // an enemy's draw px = its def.radius × enemyScale[spriteKey] (per-type so grunt/troll size apart).
-  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 148, enemyScale: { grunt: 6.0, troll: 6.0 }, towerScale: 1.25 };
+  // formationGap: explicit elf spacing in px (set to see/tune it); remove it (set null) to
+  // go back to auto-spacing that scales with elfSize (~elfSize×0.40).
+  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 124, enemyScale: { grunt: 6.0, troll: 6.0 }, towerScale: 1.25, formationGap: 20 };
   function spriteFacing(u, dt, tx, ty, restHeading) {
     const S = state.combat;
     const rest = (restHeading == null) ? Math.PI / 2 : restHeading;   // idle/default facing
