@@ -733,7 +733,8 @@
   // tower idle formations so they match the combat sprites.
   function drawElfAt(x, y, legionKey, L) {
     if (window.ELSprites && ELSprites.ready(legionKey)) {
-      ELSprites.drawUnit(ctx, legionKey, x, y, -Math.PI / 2, false, (window.ELSpriteCfg && window.ELSpriteCfg.elfSize) || 60);
+      // DAY: elves face DOWN (south, at ease toward town). At night they turn north to fight.
+      ELSprites.drawUnit(ctx, legionKey, x, y, Math.PI / 2, false, (window.ELSpriteCfg && window.ELSpriteCfg.elfSize) || 60);
     } else {
       drawElf(x, y, L);
     }
@@ -3134,15 +3135,17 @@
   // ELSpriteCfg.elfSize = 110  ·  ELSpriteCfg.enemyScale.grunt = 6. elfSize = elf draw px;
   // an enemy's draw px = its def.radius × enemyScale[spriteKey] (per-type so grunt/troll size apart).
   window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 148, enemyScale: { grunt: 6.0, troll: 6.0 }, towerScale: 1.25 };
-  function spriteFacing(u, dt, tx, ty) {
+  function spriteFacing(u, dt, tx, ty, restHeading) {
     const S = state.combat;
-    let th = (u._heading == null) ? Math.PI / 2 : u._heading;   // default: face "down"
+    const rest = (restHeading == null) ? Math.PI / 2 : restHeading;   // idle/default facing
+    let th = (u._heading == null) ? rest : u._heading;
     if (tx != null && (tx !== u.x || ty !== u.y)) {
       th = Math.atan2(ty - u.y, tx - u.x);                      // face an explicit target
     } else {
       const dx = u.x - (u._px == null ? u.x : u._px);
       const dy = u.y - (u._py == null ? u.y : u._py);
-      if (dx * dx + dy * dy > 0.09) th = Math.atan2(dy, dx);    // else face movement
+      if (dx * dx + dy * dy > 0.09) th = Math.atan2(dy, dx);    // face movement
+      else th = rest;                                          // idle → face the rest direction
     }
     if (u._heading == null) u._heading = th;
     let d = th - u._heading; d = Math.atan2(Math.sin(d), Math.cos(d));   // shortest turn
@@ -3216,7 +3219,8 @@
     // firing) when art is present, else the original procedural elf.
     for (const f of S.fighters) {
       const tg = (f._tgt && f._tgt.hp > 0) ? f._tgt : null;
-      const fc = spriteFacing(f, dt, tg ? tg.x : null, tg ? tg.y : null);
+      // elves rest facing NORTH (up) at night — turned to watch the incoming enemies
+      const fc = spriteFacing(f, dt, tg ? tg.x : null, tg ? tg.y : null, -Math.PI / 2);
       if (!ELSprites.drawUnit(ctx, f.legionKey, f.x, f.y, fc.angle, fc.attacking, window.ELSpriteCfg.elfSize)) {
         drawElf(f.x, f.y, CONFIG.LEGIONS[f.legionKey]);
       }
@@ -3230,7 +3234,8 @@
     for (const e of S.enemies) {
       const frozen = e.frozenCd > 0;
       const key = e.def.sprite || (e.def.slam ? 'troll' : 'grunt');
-      const ec = spriteFacing(e, dt, null, null);
+      // enemies rest facing SOUTH (down) — marching toward / striking the base
+      const ec = spriteFacing(e, dt, null, null, Math.PI / 2);
       const esc = window.ELSpriteCfg.enemyScale;
       const escale = (esc && esc[key] != null) ? esc[key] : 4.0;
       const drew = !frozen && ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, e.def.radius * escale);
