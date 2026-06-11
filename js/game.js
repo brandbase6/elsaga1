@@ -3080,9 +3080,10 @@
   // _attack frame for a short beat whenever its attack cooldown resets (= it just
   // struck). Returns { angle, attacking }. Stashes its own bookkeeping on the unit.
   const ATK_FLASH = 0.18;          // seconds the attack frame shows per strike
-  // Sprite display sizes — mutable so they can be tuned live from the console
-  // (e.g. ELSpriteCfg.elfSize = 70). elfSize = elf draw px; enemyScale × def.radius = enemy draw px.
-  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 60, enemyScale: 4.0 };
+  // Sprite display sizes — mutable so they can be tuned live from the console, e.g.
+  // ELSpriteCfg.elfSize = 110  ·  ELSpriteCfg.enemyScale.grunt = 6. elfSize = elf draw px;
+  // an enemy's draw px = its def.radius × enemyScale[spriteKey] (per-type so grunt/troll size apart).
+  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 110, enemyScale: { grunt: 6.0, troll: 6.0 } };
   function spriteFacing(u, dt, tx, ty) {
     const S = state.combat;
     let th = (u._heading == null) ? Math.PI / 2 : u._heading;   // default: face "down"
@@ -3180,7 +3181,9 @@
       const frozen = e.frozenCd > 0;
       const key = e.def.sprite || (e.def.slam ? 'troll' : 'grunt');
       const ec = spriteFacing(e, dt, null, null);
-      const drew = !frozen && ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, e.def.radius * window.ELSpriteCfg.enemyScale);
+      const esc = window.ELSpriteCfg.enemyScale;
+      const escale = (esc && esc[key] != null) ? esc[key] : 4.0;
+      const drew = !frozen && ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, e.def.radius * escale);
       if (!drew) {
         // procedural body — also the frozen recolor: PURPLE = OUT freeze-nova, white = Cold-Storm.
         ctx.fillStyle = frozen ? (e.hazeFrozen ? '#a04fd0' : '#eaf6ff') : e.def.color;
