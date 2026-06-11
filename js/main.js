@@ -14,6 +14,15 @@
 const VW = CONFIG.VIRTUAL_W, VH = CONFIG.VIRTUAL_H;
 let GAME = null, boardTex = null;
 
+// Music tracks (same set the v0.6 Music manager used). Routed through Phaser's
+// sound manager, which unlocks Web Audio on the first user gesture — the iOS fix.
+// (The intro VIDEO has its own baked-in audio on the <video> element.)
+const AUDIO = {
+  menu: 'audio/menu.mp3',
+  day_calm: 'audio/day_calm.mp3', day_fight: 'audio/day_fight.mp3',
+  night: 'audio/night.mp3', victory: 'audio/victory.mp3', defeat: 'audio/defeat.mp3',
+};
+
 // Position the HTML UI overlay (#board) exactly over Phaser's letterboxed canvas,
 // and scale the UI font with it (same em-based sizing the v0.6 layout expects).
 function syncOverlay() {
@@ -32,6 +41,10 @@ window.ELShell = { syncOverlay };
 class BoardScene extends Phaser.Scene {
   constructor() { super('Board'); }
 
+  preload() {
+    for (const k in AUDIO) this.load.audio(k, AUDIO[k]);
+  }
+
   create() {
     // Use the game's hidden #game canvas directly as our board texture source.
     const src = document.getElementById('game');
@@ -46,6 +59,44 @@ class BoardScene extends Phaser.Scene {
     // Align the HTML overlay now and whenever Phaser re-fits the canvas.
     syncOverlay();
     this.scale.on('resize', syncOverlay);
+
+    this.installAudioBackend();
+  }
+
+  // A Phaser-sound-backed implementation of the game's Music interface. game.js's
+  // Music manager delegates here when present (and falls back to HTML5 Audio if not).
+  // Only one music track plays at a time; switching stops the previous one. Phaser
+  // auto-unlocks the audio context on the first input, which is what makes audio
+  // reliable inside the iOS WebView (the whole reason for the Phaser port).
+  installAudioBackend() {
+    const scene = this;
+    const sounds = {};
+    let curKey = null;
+    // Initial volume from the same localStorage key the v0.6 settings slider uses.
+    let vol = 0.7;
+    try { const v = localStorage.getItem('elfLegionsVol'); if (v != null) vol = Math.max(0, Math.min(1, v / 100)); } catch (e) {}
+    const stopCur = () => { if (curKey && sounds[curKey]) { try { sounds[curKey].stop(); } catch (e) {} } curKey = null; };
+    window.ELShell.audio = {
+      play(key, opts = {}) {
+        const { loop = false, restart = false } = opts;
+        if (!scene.cache.audio.exists(key)) return;
+        if (curKey === key && sounds[key] && sounds[key].isPlaying && !restart) return;
+        stopCur();
+        const s = sounds[key] || (sounds[key] = scene.sound.add(key));
+        try { s.play({ loop, volume: vol }); } catch (e) {}
+        curKey = key;
+      },
+      stop() { stopCur(); },
+      setVolume(v) { vol = Math.max(0, Math.min(1, v)); for (const k in sounds) { try { sounds[k].setVolume(vol); } catch (e) {} } },
+      getVolume() { return vol; },
+      preloadAll() { /* tracks are loaded in preload(); nothing to warm */ },
+      get key() { return curKey; },
+    };
+    // Hand the backend to the game's Music manager. It stops any HTML5-fallback
+    // track and re-issues the current one through Phaser — a clean, gap-free swap.
+    if (window.EL && window.EL.Music && window.EL.Music.useBackend) {
+      window.EL.Music.useBackend(window.ELShell.audio);
+    }
   }
 
   update() {
@@ -59,6 +110,11 @@ GAME = new Phaser.Game({
   type: Phaser.AUTO,
   backgroundColor: '#0a0f0a',
   parent: 'phaser',
+  // Use HTML5 Audio (the <audio> element) rather than Web Audio: it's the lenient
+  // decoder v0.6 used (all our mp3s decode), it handles partial/range responses, and
+  // Phaser's HTML5 sound manager still does the iOS touch-to-unlock. Web Audio's
+  // stricter decodeAudioData choked on some of these mp3s + dev-server 206 responses.
+  audio: { disableWebAudio: true },
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

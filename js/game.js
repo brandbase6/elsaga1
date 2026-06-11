@@ -3187,6 +3187,10 @@
      ====================================================================== */
 
   // Music manager — one track at a time; switching stops the previous. Volume 0..1.
+  // The Phaser shell (main.js) installs a Phaser-sound backend via useBackend(); once
+  // it's in, all audio routes through Phaser, which unlocks Web Audio on the first
+  // touch (the iOS fix). Until then (or standalone in a browser), an HTML5-Audio
+  // fallback plays, and useBackend() hands off seamlessly with no double audio.
   const Music = (() => {
     const SRC = {
       menu: 'audio/menu.mp3',     // intro audio is baked into video/intro.mp4 (no separate track)
@@ -3196,26 +3200,51 @@
     const cache = {};
     let cur = null, curKey = null, vol = 0.7;
     const get = (k) => (cache[k] || (cache[k] = Object.assign(new Audio(SRC[k]), { preload: 'auto' })));
-    // Warm EVERY track once audio is unlocked (the first tap) so short stingers like the defeat
-    // song are buffered & ready — otherwise the first play of a fresh element can race/abort.
-    function preloadAll() { for (const k in SRC) { try { get(k).load(); } catch (e) {} } }
-    function start(a) {                              // robust play: tolerate a not-yet-loaded element
+    function fbPreloadAll() { for (const k in SRC) { try { get(k).load(); } catch (e) {} } }
+    function fbStart(a) {                            // robust play: tolerate a not-yet-loaded element
       try { a.currentTime = 0; } catch (e) {}        // setting currentTime pre-load can throw → ignore
       const p = a.play();
       if (p && p.catch) p.catch(() => { a.addEventListener('canplay', () => { a.play().catch(() => {}); }, { once: true }); });
     }
-    function play(key, { loop = false, restart = false } = {}) {
+    function fbPlay(key, { loop = false, restart = false } = {}) {
       if (!SRC[key]) return;
       if (curKey === key && cur && !cur.paused && !restart) return;   // already playing this track
-      stop();
+      fbStop();
       const a = get(key); a.loop = loop; a.volume = vol;
       cur = a; curKey = key;
-      start(a);
+      fbStart(a);
     }
-    function stop() { if (cur) cur.pause(); cur = null; curKey = null; }
-    function setVolume(v) { vol = Math.max(0, Math.min(1, v)); if (cur) cur.volume = vol; }
-    function getVolume() { return vol; }
-    return { play, stop, setVolume, getVolume, preloadAll, get key() { return curKey; } };
+    function fbStop() { if (cur) cur.pause(); cur = null; curKey = null; }
+
+    let backend = null;       // Phaser sound backend (preferred when present)
+    let intent = null;        // last play() request, so a late backend can resume it
+
+    function play(key, opts = {}) {
+      intent = { key, opts };
+      if (backend) backend.play(key, opts); else fbPlay(key, opts);
+    }
+    function stop() {
+      intent = null;
+      if (backend) backend.stop(); else fbStop();
+    }
+    function setVolume(v) {
+      vol = Math.max(0, Math.min(1, v));
+      if (cur) cur.volume = vol;             // keep the fallback element in sync too
+      if (backend) backend.setVolume(vol);
+    }
+    function getVolume() { return backend ? backend.getVolume() : vol; }
+    function preloadAll() { if (backend) backend.preloadAll(); else fbPreloadAll(); }
+
+    // Phaser shell hands its sound backend here: silence any early fallback track and
+    // re-issue the current one through Phaser so the swap is seamless.
+    function useBackend(b) {
+      backend = b;
+      try { b.setVolume(vol); } catch (e) {}
+      fbStop();
+      if (intent) b.play(intent.key, intent.opts);
+    }
+
+    return { play, stop, setVolume, getVolume, preloadAll, useBackend, get key() { return backend ? backend.key : curKey; } };
   })();
 
   // Only the active overlay shows; the game UI shows when screen === 'game'.
