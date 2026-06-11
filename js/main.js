@@ -17,42 +17,16 @@ class BoardScene extends Phaser.Scene {
   constructor() { super('Board'); }
 
   create() {
-    const Z = CONFIG.ZONES;
-    const g = this.add.graphics();
+    // Phase 1: render the STATIC board with v0.6's exact 2D drawing code onto an
+    // off-screen canvas, then upload it to Phaser as one texture. Pixel-identical
+    // to v0.6, drawn once. (Live gates/portals/units/combat come in later phases.)
+    const off = document.createElement('canvas');
+    off.width = VW; off.height = VH;
+    ElfBoard.renderStatic(off.getContext('2d'));
 
-    // --- Board zones (top -> bottom): battlefield (green), wall (grey), base (gold) ---
-    g.fillStyle(0x2f5d33, 1);                                   // battlefield green
-    g.fillRect(0, Z.battlefield.y0, VW, Z.battlefield.y1 - Z.battlefield.y0);
-    g.fillStyle(0x6b6f73, 1);                                   // wall grey
-    g.fillRect(0, Z.wall.y0, VW, Z.wall.y1 - Z.wall.y0);
-    g.fillStyle(0x8a6d2f, 1);                                   // base gold/brown
-    g.fillRect(0, Z.base.y0, VW, Z.base.y1 - Z.base.y0);
-
-    // --- 3 lanes (lighter dirt roads down the battlefield) ---
-    g.fillStyle(0x3c6b40, 1);
-    CONFIG.LANES.centersX.forEach((cx, i) => {
-      const w = CONFIG.LANES.widths[i];
-      g.fillRect(cx - w / 2, Z.battlefield.y0, w, Z.battlefield.y1 - Z.battlefield.y0);
-    });
-
-    // --- 4 portal markers in their diamond, from CONFIG.LEGIONS home positions ---
-    Object.values(CONFIG.LEGIONS).forEach((lg) => {
-      g.fillStyle(Phaser.Display.Color.HexStringToColor(lg.color).color, 1);
-      g.fillCircle(lg.home.x, lg.home.y, CONFIG.PORTAL.radius);
-    });
-
-    // --- Phase-0 banner so we know we're looking at the Phaser build, not v0.6 ---
-    this.add.text(VW / 2, 90, 'ELF LEGIONS — Phaser v0.7', {
-      fontFamily: 'Arial, sans-serif', fontSize: '52px', color: '#ffffff',
-      fontStyle: 'bold',
-    }).setOrigin(0.5);
-    this.add.text(VW / 2, 150, 'Phase 0 — engine boots, board scales to fit', {
-      fontFamily: 'Arial, sans-serif', fontSize: '30px', color: '#cfe0cf',
-    }).setOrigin(0.5);
-
-    // A thin frame on the full virtual rect so we can verify scale-to-fit edges.
-    g.lineStyle(4, 0xffffff, 0.25);
-    g.strokeRect(2, 2, VW - 4, VH - 4);
+    if (this.textures.exists('board')) this.textures.remove('board');
+    this.textures.addCanvas('board', off);
+    this.add.image(0, 0, 'board').setOrigin(0, 0);
   }
 }
 
