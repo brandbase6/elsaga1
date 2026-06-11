@@ -5,29 +5,118 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#1b2a1b" />
-  <title>Elf Legions — Phaser</title>
+  <title>Elf Legions</title>
+  <link rel="stylesheet" href="css/styles.css" />
   <style>
-    /* Phase 0 shell. The real game UI (bottom sheet, buttons, menus) returns in Phase 2,
-       reusing css/styles.css. For now we just mount Phaser and confirm it scales to fit. */
-    html, body {
-      margin: 0; padding: 0; height: 100%;
-      background: #0c140c; overflow: hidden;
-      -webkit-tap-highlight-color: transparent;
-    }
-    /* Phaser injects its <canvas> into #board and (Scale.FIT) sizes it to fit this box. */
-    #board {
-      position: fixed; inset: 0;
-      display: flex; align-items: center; justify-content: center;
-    }
+    /* Phaser owns the visible, scaled canvas (in #phaser). The game's own #game
+       canvas is a hidden 1080x1920 off-screen draw target that Phaser uploads as a
+       texture. #board is the HTML UI overlay; main.js positions it to exactly mirror
+       Phaser's on-screen canvas, and it's click-through so board taps reach Phaser
+       (its #ui children opt back in to receive their own clicks). */
+    #phaser { position: fixed; inset: 0; z-index: 0; }
+    #phaser canvas { display: block; }
+    #board { position: fixed; z-index: 10; pointer-events: none; }
+    #game { display: none; }
   </style>
 </head>
 <body>
-  <div id="board"></div>
+  <!-- Phaser injects its scaled WebGL canvas here -->
+  <div id="phaser"></div>
 
-  <!-- Load order: Phaser engine, then the numbers (config), then the game (main). -->
+  <!-- The game board: hidden off-screen draw target + the HTML UI overlay -->
+  <div id="board">
+    <canvas id="game"></canvas>
+    <div id="ui">
+      <div id="topbar">
+        <div id="daybox">
+          <div id="phase">DAY: 1 / 30</div>
+          <div id="nextAttack">NEXT: —</div>
+        </div>
+        <div id="hud"></div>
+      </div>
+      <button id="beginNight">🌙</button>
+      <button id="statsBtn" title="Legion stats">⚔</button>
+      <button id="repairAllBtn" title="Repair all buildings">🔧</button>
+      <button id="settingsBtn" title="Settings">⚙</button>
+      <button id="timeBlessingBtn" title="Time Blessing">⏳</button>
+      <button id="speedBtn">1×</button>
+      <button id="flagBtn">🚩 Flag</button>
+      <div id="flagHint">click to place</div>
+      <div id="banner"><span id="bannerText"></span><button id="bannerClose">✕</button></div>
+      <button id="placeCancel">✕</button>
+      <div id="sheet">
+        <button id="sheetClose">✕</button>
+        <div id="sheetAccent"></div>
+        <div id="sheetTitle">Legion</div>
+        <div id="sheetStats"></div>
+        <div id="sheetActions"></div>
+        <div id="stepper">
+          <div id="stepTitle">Task</div>
+          <div id="stepSub">detail</div>
+          <div id="stepRow">
+            <button class="pm" id="stepMinus">−</button>
+            <div id="stepCount">1<span class="of">of 0 loose</span></div>
+            <button class="pm" id="stepPlus">+</button>
+          </div>
+          <input type="range" id="stepSlider" min="1" max="1" value="1" step="1" />
+          <button id="stepConfirm">Assign</button>
+        </div>
+        <div id="sheetAssigned"></div>
+        <div id="sheetNote"></div>
+      </div>
+      <div id="report">
+        <div id="reportCard">
+          <div id="reportTitle">Dawn</div>
+          <div id="reportBody"></div>
+          <button id="reportOk">Continue</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Opening intro sequence (video, fades, music) ===== -->
+  <div id="introScreen">
+    <video id="introVideo" src="video/intro.mp4" playsinline preload="auto"></video>
+    <div id="introTap">Tap to begin</div>
+    <button id="introSkip">Skip intro ⏭</button>
+  </div>
+
+  <!-- ===== Main menu ===== -->
+  <div id="menuScreen">
+    <div id="menuButtons">
+      <button id="btnNewGame" class="menuBtn">New Game</button>
+      <button id="btnResume" class="menuBtn">Resume Game</button>
+      <button id="btnRestart" class="menuBtn">Restart Game</button>
+    </div>
+    <div id="confirmPopup">
+      <div id="confirmCard">
+        <div id="confirmText">This will delete your previous game. Are you sure?</div>
+        <button id="confirmYes" class="menuBtn danger">Yes — Delete</button>
+        <button id="confirmNo" class="menuBtn">No — Go Back To Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Victory (night 30 survived) ===== -->
+  <div id="victoryScreen">
+    <img id="victoryImg" src="img/victory.png" alt="" />
+    <button id="btnVictoryMenu" class="menuBtn">Go to Main Menu</button>
+  </div>
+
+  <!-- ===== Defeat (all portals fallen) ===== -->
+  <div id="defeatScreen">
+    <div id="defeatCard">
+      <div id="defeatTitle">Defeat</div>
+      <div id="defeatText">All Portal Towers have fallen.</div>
+      <button id="btnDefeatMenu" class="menuBtn">Main Menu</button>
+    </div>
+  </div>
+
+  <!-- Load order: Phaser engine, then numbers (config), then the game (which boots
+       itself + exposes window.ELGame), then the Phaser shell that bridges them. -->
   <script src="js/lib/phaser.min.js"></script>
   <script src="js/config.js"></script>
-  <script src="js/board2d.js"></script>
+  <script src="js/game.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
