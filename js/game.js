@@ -459,7 +459,8 @@
     const n = t.assigned || 0;
     if (n <= 0) return;
     const L = CONFIG.LEGIONS[t.legionKey];
-    const r0 = 52;                       // just outside the diamond
+    const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
+    const r0 = 34 * TS + 22;             // just outside the (scaled) diamond
     if (t.legionKey === 'soldier') {
       // straight rows below the tower (ranks)
       const perRow = 4;
@@ -487,13 +488,14 @@
     ctx.save();
     ctx.fillStyle = `rgba(${col},0.18)`; ctx.strokeStyle = `rgba(${col},0.9)`; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(g.x, g.y, def.aura, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // diamond
-    const s = 34;
+    // diamond — match the PLACED tower's size (towerScale) so the preview isn't smaller
+    const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
+    const s = 34 * TS;
     ctx.translate(g.x, g.y); ctx.rotate(Math.PI / 4);
     ctx.fillStyle = `rgba(${col},0.5)`;
     roundRect(-s, -s, s * 2, s * 2, 8); ctx.fill(); ctx.stroke();
     ctx.restore();
-    text(def.icon, g.x, g.y - 2, 28, '#fff');
+    text(def.icon, g.x, g.y - 2 * TS, 28 * TS, '#fff');
   }
 
   function drawLanes() {
@@ -2092,6 +2094,27 @@
     return p.legionLevel + towerLevelBonus(p) + rangerLooseBonus(p);
   }
 
+  // Spacing between formed-up elves — scales with the elf SPRITE size so big elves don't
+  // pile on top of each other (tunable live via ELSpriteCfg.elfSize).
+  function elfSpacing() { return Math.max(28, ((window.ELSpriteCfg && window.ELSpriteCfg.elfSize) || 60) * 0.40); }
+  // Even-spaced positions filling a DISK around (cx,cy): concentric rings starting at r0,
+  // each ring spaced `spacing` apart and holding as many as fit. Used so N elves surround a
+  // portal/tower as a tidy cluster sized to the units (instead of one overcrowded ring).
+  function clusterPositions(cx, cy, n, spacing, r0) {
+    const pts = []; let placed = 0, ring = 0;
+    while (placed < n) {
+      const r = r0 + ring * spacing;
+      const cap = Math.max(1, Math.floor((2 * Math.PI * r) / spacing));
+      const count = Math.min(cap, n - placed);
+      for (let i = 0; i < count; i++) {
+        const a = (2 * Math.PI * i) / count - Math.PI / 2 + ring * 0.4;   // stagger rings a touch
+        pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+      }
+      placed += count; ring++;
+    }
+    return pts;
+  }
+
   // Build fighter units from each portal's loose elves and each tower's assigned squad.
   function makeFighters() {
     const fighters = [];
@@ -2111,10 +2134,10 @@
       // even if their Portal Tower is gone (spec §5). They just can't spawn NEW ones.
       // EFFECTIVE level (task + tower bonus + ranger loose bonus), snapshotted HERE at dusk.
       const lvl = effectiveLevel(p);
+      const psp = elfSpacing();
+      const ppos = clusterPositions(p.x, p.y, p.loose, psp, CONFIG.PORTAL.radius + psp * 0.7);
       for (let i = 0; i < p.loose; i++) {
-        const a = (2 * Math.PI * i) / Math.max(1, p.loose);
-        const r = CONFIG.PORTAL.radius + 30 + (i % 3) * 16;
-        add(p.key, p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, p.x, p.y,
+        add(p.key, ppos[i].x, ppos[i].y, p.x, p.y,
             CONFIG.PORTAL.leashRadius, lvl, { kind: 'loose', portalKey: p.key });
       }
     }
@@ -2122,9 +2145,11 @@
       if (t.building || !t.assigned) continue;
       const lvl = effectiveLevel(state.portals.find((p) => p.key === t.legionKey));
       const gd = guardDmgBonus(t);   // +1% dmg per guard on THIS tower (night-start snapshot)
+      const tsp = elfSpacing();
+      const towerR = 34 * ((window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1);
+      const apos = clusterPositions(t.x, t.y, t.assigned, tsp, towerR + tsp * 0.6);
       for (let i = 0; i < t.assigned; i++) {
-        const a = (2 * Math.PI * i) / Math.max(1, t.assigned);
-        add(t.legionKey, t.x + Math.cos(a) * 52, t.y + Math.sin(a) * 52, t.x, t.y,
+        add(t.legionKey, apos[i].x, apos[i].y, t.x, t.y,
             towerAura(t), lvl, { kind: 'assigned', towerId: t.id, towerType: t.type }, gd);
       }
     }
@@ -2135,9 +2160,11 @@
     const rgLeash = C.elf.ranger.range, rgLvl = effectiveLevel(rp);
     for (const t of state.towers) {
       if (t.building || !t.rangerGuard) continue;
+      const gsp = elfSpacing();
+      const gTowerR = 34 * ((window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1);
+      const gpos = clusterPositions(t.x, t.y, t.rangerGuard, gsp, gTowerR + gsp * 1.4);   // outside the assigned ring
       for (let i = 0; i < t.rangerGuard; i++) {
-        const a = (2 * Math.PI * i) / Math.max(1, t.rangerGuard);
-        add('ranger', t.x + Math.cos(a) * 60, t.y + Math.sin(a) * 60, t.x, t.y,
+        add('ranger', gpos[i].x, gpos[i].y, t.x, t.y,
             rgLeash, rgLvl, { kind: 'rangerguard', towerId: t.id, towerType: t.type });
       }
     }
