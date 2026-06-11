@@ -1,0 +1,317 @@
+:root { color-scheme: dark; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #0a0f0a;
+      overflow: hidden;
+      touch-action: none;                 /* stop browser scroll/zoom gestures */
+      -webkit-user-select: none; user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background:#0a0f0a; }
+    #board { position: relative; }                 /* sized in JS to match the scaled canvas */
+    canvas { display: block; }
+
+    /* UI overlay sits on top of the canvas; itself click-through, children opt back in */
+    #ui { position: absolute; inset: 0; pointer-events: none; font-weight: 600; }
+    #ui > * { pointer-events: auto; }
+
+    /* top info strip — day/next stacked on the left, resources in a 2x2 grid on the
+       right (cols 2-3, 2 rows). Resource cells are flexible (1fr) so numbers can grow large. */
+    #topbar {
+      position: absolute; left: 0.6em; right: 0.6em; top: max(0.6em, env(safe-area-inset-top));
+      display: grid; grid-template-columns: auto 1fr 1fr; grid-auto-rows: auto;
+      gap: 0.35em; align-items: stretch;
+    }
+    #daybox {
+      grid-column: 1; grid-row: 1 / span 2;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 0.35em;
+    }
+    /* #hud is layout-transparent so its .res children flow into the grid cells (cols 2-3) */
+    #hud { display: contents; }
+    #phase, #nextAttack, .res {
+      background: rgba(0,0,0,0.5); color: #fff; font-weight: 800;
+      line-height: 1; white-space: nowrap; border-radius: 0.6em;
+    }
+    #phase { padding: 0.45em 0.7em; font-size: 0.92em; text-align: center; }
+    #nextAttack { padding: 0.45em 0.6em; font-size: 0.82em; text-align: center; }
+    #nextAttack.tonight { background: rgba(150,30,30,0.72); }
+    /* justify-self:start keeps the pill content-width so its backdrop grows with the number
+       (the 1fr cell still reserves room for the number to expand into) */
+    .res { justify-self: start; display: inline-flex; align-items: center; gap: 0.3em; padding: 0.4em 0.6em; font-size: 0.9em; border-radius: 0.7em; }
+    .res .dot { width: 0.85em; height: 0.85em; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 2px rgba(0,0,0,0.3); }
+
+    /* Begin Night / Dawn button — compact circular icon (🌙 day → ☀ night) */
+    #beginNight {
+      position: absolute; right: 0.8em; bottom: max(0.9em, env(safe-area-inset-bottom));
+      width: 2.1em; height: 2.1em; border-radius: 50%; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: #2b1a4a; color: #fff; border: 2px solid #b48ae0;
+      font-weight: 800; font-size: 1.5em; line-height: 1;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    }
+    #beginNight:active { transform: translateY(1px); }
+
+    /* crossed-swords legion-stats button — bottom-LEFT, across from Begin Night. Day only. */
+    #statsBtn {
+      position: absolute; left: 0.8em; bottom: max(0.9em, env(safe-area-inset-bottom));
+      width: 2.1em; height: 2.1em; border-radius: 50%; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: #2b1a4a; color: #fff; border: 2px solid #b48ae0;
+      font-weight: 800; font-size: 1.5em; line-height: 1;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);   /* same drop shadow as the night button */
+    }
+    #statsBtn:active { transform: translateY(1px); }
+
+    /* Repair-all button — sits just right of the ⚔ stats button (day only, when anything is damaged) */
+    #repairAllBtn {
+      position: absolute; left: 3.3em; bottom: max(0.9em, env(safe-area-inset-bottom));
+      width: 2.1em; height: 2.1em; border-radius: 50%; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: #1a3a2a; color: #fff; border: 2px solid #6cc24a;
+      font-weight: 800; font-size: 1.5em; line-height: 1;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);   /* same drop shadow as the night button */
+    }
+    #repairAllBtn:active { transform: translateY(1px); }
+
+    /* Settings gear — smaller circle, sits just above the ⚔ stats button (day only) */
+    #settingsBtn {
+      position: absolute; left: 1em; bottom: calc(max(0.9em, env(safe-area-inset-bottom)) + 3.6em);
+      width: 1.7em; height: 1.7em; border-radius: 50%; padding: 0;
+      display: none; align-items: center; justify-content: center;
+      background: #2b1a4a; color: #fff; border: 2px solid #b48ae0;
+      font-weight: 800; font-size: 1.4em; line-height: 1;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);   /* same drop shadow as the night button */
+    }
+    #settingsBtn:active { transform: translateY(1px); }
+    #musicSlider { flex: 1 1 8em; min-width: 7em; accent-color: #b48ae0; }
+
+    /* Time Blessing button — sits just RIGHT of the Shrine building (it's shrine-related; day only,
+       all-legions-1000 unlock). Purple normally; tints red while the blessing is toggled ON.
+       Positioned by % so it tracks the Shrine's spot (~x900,y1440 in the 1080×1920 board). */
+    #timeBlessingBtn {
+      position: absolute; left: auto; right: 2%; bottom: 23%;
+      width: 1.7em; height: 1.7em; border-radius: 50%; padding: 0;
+      display: none; align-items: center; justify-content: center;
+      background: #2b1a4a; color: #fff; border: 2px solid #b48ae0;
+      font-weight: 800; font-size: 1.4em; line-height: 1;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    }
+    #timeBlessingBtn.on { background: #5a1820; border-color: #e06a6a; }
+    #timeBlessingBtn:active { transform: translateY(1px); }
+
+    /* Time Blessing toggle (inside the sheet): big full-width switch, purple OFF → red ON */
+    #sheetActions button.tbToggle {
+      grid-column: 1 / -1; padding: 0.9em 1em; font-size: 1.05em;
+      background: #2b1a4a; border: 2px solid #b48ae0;
+    }
+    #sheetActions button.tbToggle.on { background: #5a1820; border-color: #e06a6a; }
+    #sheetActions button.tbToggle .sub { font-size: 1.1em; font-weight: 800; opacity: 1; margin-top: 0.15em; }
+
+    /* ===== Victory / Defeat end screens ===== */
+    #victoryScreen, #defeatScreen {
+      position: fixed; inset: 0; z-index: 2000; display: none;
+      align-items: center; justify-content: center; flex-direction: column; background: #000;
+      -webkit-user-select: none; user-select: none;
+    }
+    #victoryImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+    #btnVictoryMenu {
+      position: absolute; bottom: max(7%, env(safe-area-inset-bottom)); z-index: 2; width: min(78%, 17em);
+    }
+    #defeatScreen { background: #0a0410; }
+    #defeatCard { text-align: center; display: flex; flex-direction: column; gap: 0.9em; padding: 1.5em; width: min(82%, 20em); }
+    #defeatTitle { color: #e06a6a; font: 800 2.4em system-ui, sans-serif; letter-spacing: 0.03em; }
+    #defeatText { color: #ddd; font: 600 1.1em system-ui, sans-serif; margin-bottom: 0.4em; }
+
+    /* ===== Intro sequence + Main menu overlays (cover the whole game) ===== */
+    #introScreen, #menuScreen {
+      position: fixed; inset: 0; z-index: 2000; display: none;
+      align-items: center; justify-content: center; background: #000; overflow: hidden;
+      -webkit-user-select: none; user-select: none;
+    }
+    #introVideo {
+      width: 100%; height: 100%; object-fit: contain; background: #000;
+    }
+    #introTap {
+      position: absolute; inset: 0; z-index: 2; display: flex;
+      align-items: center; justify-content: center; background: #000;
+      color: #eee; font: 700 1.6em system-ui, sans-serif; letter-spacing: 0.04em; cursor: pointer;
+    }
+    #introSkip {
+      position: absolute; bottom: 1.4em; right: 1.4em; z-index: 3; display: none;
+      padding: 0.5em 1em; border-radius: 0.7em; border: 1px solid rgba(255,255,255,0.5);
+      background: rgba(0,0,0,0.5); color: #fff; font: 600 0.95em system-ui, sans-serif; cursor: pointer;
+    }
+
+    #menuScreen {
+      flex-direction: column; justify-content: flex-end;
+      background: #000 center/cover no-repeat url('../img/menu_bg.png');
+    }
+    #menuButtons {
+      display: flex; flex-direction: column; gap: 0.7em;
+      width: min(78%, 17em); margin-bottom: max(8%, env(safe-area-inset-bottom));
+    }
+    .menuBtn {
+      padding: 0.7em 1em; border-radius: 0.7em; border: 2px solid #b48ae0;
+      background: #2b1a4ad9; color: #fff; font: 800 1.15em system-ui, sans-serif; cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    }
+    .menuBtn:active { transform: translateY(1px); }
+    .menuBtn.danger { border-color: #e06a6a; background: #4a1a1ad9; }
+    #confirmPopup {
+      position: absolute; inset: 0; z-index: 5; display: none;
+      align-items: center; justify-content: center; background: rgba(0,0,0,0.72);
+    }
+    #confirmCard {
+      width: min(82%, 20em); background: #1b1320; border: 2px solid #5a4a6a; border-radius: 1em;
+      padding: 1.2em; text-align: center; display: flex; flex-direction: column; gap: 0.7em;
+    }
+    #confirmText { color: #fff; font: 600 1.05em system-ui, sans-serif; line-height: 1.35; margin-bottom: 0.3em; }
+
+    /* legion-stats cards (the ⚔ panel) — 2×2 grid inside #sheetActions */
+    .statcard {
+      background: #221a2c; border: 2px solid #5a4a6a; border-radius: 0.6em;
+      padding: 0.45em 0.55em; font-size: 0.74em; line-height: 1.18;
+    }
+    .statcard .sc-title { font-weight: 800; font-size: 0.92em; margin-bottom: 0.15em; }
+    .statcard .sc-sub { font-weight: 800; margin-top: 0.4em; opacity: 0.95; }
+    .statcard .sc-row { font-weight: 600; opacity: 0.85; }
+    .statcard .sc-row b { font-weight: 800; opacity: 1; }
+
+    /* fast-forward speed toggle (shown only during combat), left of Begin Night */
+    #speedBtn {
+      display: none; position: absolute; right: 8.5em; bottom: max(0.9em, env(safe-area-inset-bottom));
+      width: 3.2em; height: 3.2em; border-radius: 0.9em; font-size: 1.05em; font-weight: 800;
+      background: #1a3a2a; color: #fff; border: 2px solid #6cc24a; box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    }
+    /* Ranger flag toggle (combat only), bottom-left above the cancel slot */
+    #flagBtn {
+      display: none; position: absolute; left: 0.8em; bottom: max(0.9em, env(safe-area-inset-bottom));
+      padding: 0.7em 0.9em; border-radius: 0.9em; font-size: 0.95em; font-weight: 800;
+      background: #2b1a4a; color: #fff; border: 2px solid #b48ae0; box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    }
+    /* tiny "click to place" hint, tucked just above the flag button — out of the way */
+    #flagHint {
+      display: none; position: absolute; left: 0.8em;
+      bottom: calc(max(0.9em, env(safe-area-inset-bottom)) + 3.2em);
+      background: rgba(20,12,30,0.9); color: #cdeccd; border: 1px solid #6cc24a;
+      border-radius: 0.5em; padding: 0.3em 0.55em; font-size: 0.72em; font-weight: 700;
+      white-space: nowrap;
+    }
+    #flagHint.show { display: block; }
+
+    /* notification toast — sits along the BOTTOM (above the thumb buttons),
+       closable via its ✕. Used for placement hints and other messages. */
+    #banner {
+      display: none; position: absolute; left: 50%; transform: translateX(-50%);
+      bottom: calc(env(safe-area-inset-bottom) + 4.6em);
+      background: rgba(20,12,30,0.94); color: #fff; border: 1px solid #b48ae0;
+      border-radius: 0.7em; padding: 0.6em 0.6em 0.6em 0.9em; font-size: 0.9em; font-weight: 700;
+      max-width: 86%; text-align: center; align-items: center; gap: 0.6em;
+    }
+    #banner.show { display: flex; }
+    #bannerClose {
+      flex: none; width: 1.7em; height: 1.7em; border-radius: 50%;
+      background: rgba(255,255,255,0.14); border: none; color: #fff; font-size: 1em; font-weight: 800;
+    }
+    /* cancel-placement button (bottom-left, mirrors Begin Night) */
+    #placeCancel {
+      display: none; position: absolute; left: 0.8em; bottom: max(0.9em, env(safe-area-inset-bottom));
+      width: 3em; height: 3em; border-radius: 50%; font-size: 1.2em; font-weight: 800;
+      background: #5a2030; color: #fff; border: 2px solid #ff9a9a; box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    }
+
+    /* bottom sheet (slides up when you tap a tower) */
+    #sheet {
+      position: absolute; left: 0; right: 0; bottom: 0; transform: translateY(115%);
+      transition: transform 0.25s ease; background: #1b1320; color: #fff;
+      border-top-left-radius: 1.2em; border-top-right-radius: 1.2em;
+      box-shadow: 0 -6px 28px rgba(0,0,0,0.65);
+      padding: 1em 1em calc(1em + env(safe-area-inset-bottom));
+    }
+    #sheet.open { transform: translateY(0); }
+    /* themed menu backgrounds — match the building art, kept dark enough to keep text crisp */
+    #sheet.sheet-market { background: #8a5a2b; }   /* Market Caravan — wagon-body brown */
+    #sheet.sheet-shrine { background: #27435f; }   /* The Shrine — temple stone-blue */
+    #sheetAccent { height: 0.35em; border-radius: 1em; width: 3em; margin: 0 auto 0.7em; opacity: 0.9; }
+    #sheetTitle { font-size: 1.3em; font-weight: 800; }
+    #sheetStats { display: flex; flex-wrap: wrap; gap: 0.9em; font-size: 0.9em; opacity: 0.85; margin: 0.4em 0 0.85em; }
+    #sheetActions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55em; }
+    #sheetActions button {
+      background: #2a2030; color: #fff; border: 1px solid #5a4a6a; border-radius: 0.7em;
+      padding: 0.7em 0.8em; font-weight: 800; font-size: 0.92em; text-align: left; line-height: 1.15;
+    }
+    #sheetActions button .sub { display: block; font-weight: 500; opacity: 0.7; font-size: 0.82em; margin-top: 0.25em; }
+    #sheetActions button:disabled { opacity: 0.4; }
+    #sheetActions button.primary { background: #3a2566; border-color: #b48ae0; }
+    #sheetNote { font-size: 0.78em; opacity: 0.55; margin-top: 0.8em; text-align: center; }
+    #sheetNote:empty { display: none; }   /* no note → collapse fully (no leftover margin) */
+
+    /* assigned-tasks strip (what's already committed this day) */
+    #sheetAssigned { display: flex; flex-wrap: wrap; gap: 0.4em; margin-top: 0.7em; }
+    #sheetAssigned .chip {
+      background: #2a3a26; border: 1px solid #4a7a40; border-radius: 0.6em;
+      padding: 0.3em 0.55em; font-size: 0.78em; font-weight: 700; display: flex; align-items: center; gap: 0.4em;
+    }
+    #sheetAssigned .chip button { background: none; border: none; color: #ff9a9a; font-size: 1em; padding: 0 0.2em; }
+
+    /* count stepper (appears when you pick a task) */
+    #stepper {
+      margin-top: 0.8em; background: #241a2e; border: 1px solid #5a4a6a; border-radius: 0.9em;
+      padding: 0.85em; display: none;
+    }
+    #stepper.open { display: block; }
+    #stepTitle { font-weight: 800; font-size: 1.02em; }
+    #stepSub { opacity: 0.7; font-size: 0.82em; margin-top: 0.15em; }
+    #stepRow { display: flex; align-items: center; justify-content: center; gap: 1em; margin: 0.8em 0; }
+    #stepRow button.pm {
+      width: 2.6em; height: 2.6em; border-radius: 50%; font-size: 1.4em; font-weight: 800;
+      background: #3a2566; color: #fff; border: 1px solid #b48ae0;
+    }
+    #stepRow button.pm:disabled { opacity: 0.35; }
+    #stepCount { font-size: 1.8em; font-weight: 800; min-width: 2.2em; text-align: center; }
+    #stepCount .of { display: block; font-size: 0.42em; font-weight: 600; opacity: 0.6; }
+    /* quick-set slider — drag to any count (e.g. all the way to max) without spamming +/- */
+    #stepSlider {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 0.7em;
+      margin: 0 0 0.9em; border-radius: 1em; background: #3a2566;
+      border: 1px solid #5a4a6a; outline: none;
+    }
+    #stepSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 1.7em; height: 1.7em;
+      border-radius: 50%; background: #b48ae0; border: 2px solid #fff; cursor: pointer;
+    }
+    #stepSlider::-moz-range-thumb {
+      width: 1.7em; height: 1.7em; border-radius: 50%; background: #b48ae0;
+      border: 2px solid #fff; cursor: pointer;
+    }
+    #stepSlider.hidden { display: none; }
+    #stepConfirm {
+      width: 100%; background: #3a2566; color: #fff; border: 2px solid #b48ae0; border-radius: 0.7em;
+      padding: 0.75em; font-weight: 800; font-size: 1em;
+    }
+    #stepConfirm:disabled { opacity: 0.4; }
+    #sheetClose {
+      position: absolute; right: 0.7em; top: 0.6em; width: 2em; height: 2em;
+      background: rgba(255,255,255,0.1); border: none; border-radius: 50%; color: #fff; font-size: 1.1em;
+    }
+
+    /* dawn/night resolution report (centered modal) */
+    #report {
+      position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.55); padding: 1.2em;
+    }
+    #report.open { display: flex; }
+    #reportCard {
+      background: #1b1320; color: #fff; border: 2px solid #6a4a8a; border-radius: 1.1em;
+      width: 100%; max-width: 22em; padding: 1.2em; box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+    }
+    #reportTitle { font-size: 1.35em; font-weight: 800; margin-bottom: 0.6em; }
+    #reportBody { font-size: 0.95em; line-height: 1.55; max-height: 50vh; overflow-y: auto; }
+    #reportBody .line { padding: 0.2em 0; opacity: 0.92; }
+    #reportBody .muted { opacity: 0.5; }
+    #reportOk {
+      margin-top: 1em; width: 100%; background: #3a2566; color: #fff; border: 2px solid #b48ae0;
+      border-radius: 0.7em; padding: 0.8em; font-weight: 800; font-size: 1.02em;
+    }

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#1b2a1b" />
+  <title>Elf Legions — Phaser</title>
+  <style>
+    /* Phase 0 shell. The real game UI (bottom sheet, buttons, menus) returns in Phase 2,
+       reusing css/styles.css. For now we just mount Phaser and confirm it scales to fit. */
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: #0c140c; overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Phaser injects its <canvas> into #board and (Scale.FIT) sizes it to fit this box. */
+    #board {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="board"></div>
+
+  <!-- Load order: Phaser engine, then the numbers (config), then the game (main). -->
+  <script src="js/lib/phaser.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
