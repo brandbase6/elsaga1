@@ -317,29 +317,38 @@
     // counter on TOP of it (and the trees). (Day counter + resources are the HTML UI overlay.)
   }
 
-  /* The Market Caravan — a striped merchant wagon, drawn ONLY during the day (it leaves at
-     night). Tap it (within MARKET.tapR) to open the buff shop. */
+  /* The Market — a TOP-DOWN striped tent/pavilion roof, drawn ONLY during the day (it leaves at
+     night). Alternating red/cream pinstripe wedges radiating from a center peak. Tap it (within
+     MARKET.tapR) to open the buff shop. */
   function drawCaravan() {
     if (state.phase !== 'day' || state.combat) return;
     const M = CONFIG.MARKET, x = M.pos.x, y = M.pos.y;
+    const R = 56, WEDGES = 12;                 // tent radius (~tap area) + number of pinstripe wedges
     ctx.save();
-    // wheels
-    ctx.fillStyle = '#2a1c10';
-    for (const wx of [x - 36, x + 36]) { ctx.beginPath(); ctx.arc(wx, y + 30, 13, 0, Math.PI * 2); ctx.fill(); }
-    ctx.fillStyle = '#a9842f';
-    for (const wx of [x - 36, x + 36]) { ctx.beginPath(); ctx.arc(wx, y + 30, 5, 0, Math.PI * 2); ctx.fill(); }
-    // wagon body
-    ctx.fillStyle = '#8a5a2b'; roundRect(x - 58, y - 14, 116, 44, 7); ctx.fill();
-    // striped canvas roof (cream + red awning stripes)
-    ctx.fillStyle = '#f1e7d2'; roundRect(x - 64, y - 46, 128, 34, 13); ctx.fill();
+    // soft drop shadow under the tent (read as a roof seen from above)
     ctx.save();
-    ctx.beginPath(); roundRect(x - 64, y - 46, 128, 34, 13); ctx.clip();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6;
     ctx.fillStyle = '#cf5544';
-    for (let sx = x - 64; sx < x + 64; sx += 28) ctx.fillRect(sx, y - 46, 14, 34);
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    // label
-    text('MARKET', x, y - 28, 15, '#3a2a14');
-    text('tap to shop', x, y + 50, 13, '#f1e7d2');
+    // alternating red/cream wedges from the peak to the rim
+    for (let i = 0; i < WEDGES; i++) {
+      const a0 = (i / WEDGES) * Math.PI * 2 - Math.PI / 2;
+      const a1 = ((i + 1) / WEDGES) * Math.PI * 2 - Math.PI / 2;
+      ctx.fillStyle = (i % 2 === 0) ? '#cf5544' : '#f1e7d2';
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R, a0, a1); ctx.closePath(); ctx.fill();
+    }
+    // faint seam lines along each wedge edge for that canvas-panel look
+    ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < WEDGES; i++) {
+      const a = (i / WEDGES) * Math.PI * 2 - Math.PI / 2;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * R, y + Math.sin(a) * R); ctx.stroke();
+    }
+    // rim outline + center peak/finial (the tent pole, seen from above)
+    ctx.strokeStyle = 'rgba(0,0,0,0.30)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#8a5a2b'; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f1e7d2'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
