@@ -1250,9 +1250,12 @@
       if (p.dead) continue;
       if (Math.hypot(x - p.x, y - p.y) < CONFIG.PORTAL.radius + 40) return false;
     }
-    // don't stack exactly on another tower's footprint
+    // no two towers may visibly OVERLAP — keep them at least a diamond apart. The diamond's
+    // vertex radius is 34×towerScale×√2, so two of them need ~that×1.8 between centers.
+    const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
+    const towerGap = Math.max(56, 34 * TS * Math.SQRT2 * 1.8);
     for (const t of state.towers) {
-      if (Math.hypot(x - t.x, y - t.y) < 56) return false;
+      if (Math.hypot(x - t.x, y - t.y) < towerGap) return false;
     }
     return true;
   }
@@ -2176,11 +2179,14 @@
     const rgLeash = C.elf.ranger.range, rgLvl = effectiveLevel(rp);
     for (const t of state.towers) {
       if (t.building || !t.rangerGuard) continue;
-      const gsp = elfSpacing();
-      const gTowerR = 34 * ((window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1);
-      const gpos = clusterPositions(t.x, t.y, t.rangerGuard, gsp, gTowerR + gsp * 1.4);   // outside the assigned ring
+      // Ranger guards gather in a TIGHT phyllotaxis BALL at the bottom point of the tower's
+      // diamond — the same tight-circle look as the flag blob, clean to read in heavy combat.
+      const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
+      const bcx = t.x, bcy = t.y + 34 * TS * 1.55;        // just below the diamond's bottom vertex
       for (let i = 0; i < t.rangerGuard; i++) {
-        add('ranger', gpos[i].x, gpos[i].y, t.x, t.y,
+        const a = i * 2.399963;                            // golden angle → even pack
+        const r = Math.sqrt(i) * 5;                        // tight ball, matches the ranger flag blob
+        add('ranger', bcx + Math.cos(a) * r, bcy + Math.sin(a) * r, t.x, t.y,
             rgLeash, rgLvl, { kind: 'rangerguard', towerId: t.id, towerType: t.type });
       }
     }
