@@ -189,7 +189,10 @@ const CONFIG = {
       caravan: { name: 'War Caravan', hp: 3500, dmg: 40, attackRate: 3.0, speed: 18,
                  radius: 60, color: '#9a6a2b', layer: 'ground', meleeRange: 55, sprite: 'caravan',
                  arrow: { range: 520, projSpeed: 560, color: '#ff7a3a' },
-                 release: { atHpFrac: 0.5, count: 25 } },
+                 release: { atHpFrac: 0.5, count: 25 },
+                 // Anti-stalemate: once OPEN (50% HP), a 20s fuse. Kill it in time → nothing special;
+                 // survive the fuse → it self-destructs in a big caravan-size, devil-strength blast.
+                 selfDestruct: { fuseSec: 20, blastR: 160, warnSec: 2 } },
       // RED DEVIL: TNT suicide bomber. 0.5× grunt HP, 2× grunt move; sprints straight at the gate
       // and EXPLODES on the first elf / OUT-tower / gate it reaches — a small AoE blast doing 20×
       // a troll's hit. Spawned only by a War Caravan opening (never from the normal queue).

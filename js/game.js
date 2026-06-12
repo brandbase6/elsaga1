@@ -2827,30 +2827,45 @@
     e.x += ((gx - e.x) / d) * e.def.speed * dt;
     e.y += ((gy - e.y) / d) * e.def.speed * dt;
   }
-  function devilExplode(e, structs) {
-    const S = state.combat;
+  // Shared AoE blast: damage elves, tower bodies/OUT portals, the lane gate, and portals within
+  // `r`, then show the explosion burst. Used by the devil suicide AND the caravan self-destruct.
+  function blastAt(x, y, r, dmg, structs) {
+    const S = state.combat, W = CONFIG.ZONES.wall;
     structs = structs || solidStructures();
-    const r = e.def.suicide.blastR, dmg = e.def.dmg * e.dmgMul, W = CONFIG.ZONES.wall;
-    for (const f of S.fighters) if (dist(e.x, e.y, f.x, f.y) <= r + ELF_R) f.hp -= dmg;
-    for (const s of structs) if (dist(e.x, e.y, s.x, s.y) <= r + CONFIG.COLLIDE.towerR) s.hit(dmg);
+    for (const f of S.fighters) if (dist(x, y, f.x, f.y) <= r + ELF_R) f.hp -= dmg;
+    for (const s of structs) if (dist(x, y, s.x, s.y) <= r + CONFIG.COLLIDE.towerR) s.hit(dmg);
     for (const g of state.gates) {
       if (g.hp <= 0) continue;
-      if (Math.abs(g.x - e.x) <= g.w / 2 + r && Math.abs(W.y0 - e.y) <= r + 50) g.hp = Math.max(0, g.hp - dmg);
+      if (Math.abs(g.x - x) <= g.w / 2 + r && Math.abs(W.y0 - y) <= r + 50) g.hp = Math.max(0, g.hp - dmg);
     }
     for (const p of state.portals) {
       if (p.dead || p.hp <= 0) continue;
-      if (dist(e.x, e.y, p.x, p.y) <= r + CONFIG.PORTAL.radius) p.hp = Math.max(0, p.hp - dmg);
+      if (dist(x, y, p.x, p.y) <= r + CONFIG.PORTAL.radius) p.hp = Math.max(0, p.hp - dmg);
     }
-    spawnExplosion(e.x, e.y, r);
+    spawnExplosion(x, y, r);
+  }
+  function devilExplode(e, structs) {
+    blastAt(e.x, e.y, e.def.suicide.blastR, e.def.dmg * e.dmgMul, structs);
     e.hp = 0; e._spent = true;   // suicide → remove
+  }
+  // Caravan survived its fuse → self-destruct: a big caravan-size, devil-strength blast, then gone.
+  function caravanSelfDestruct(e, structs) {
+    const sd = e.def.selfDestruct;
+    blastAt(e.x, e.y, sd.blastR, C.enemies.devil.dmg * e.dmgMul, structs);   // devil-strength damage
+    e.hp = 0; e._spent = true;
   }
 
   /* ===== WAR CARAVAN — slow siege tank: grind toward the gate (bashing it), fire side ARROWS
      at the nearest elf (then tower); at 50% HP open, stop, and release a devil swarm. ===== */
   function updateCaravan(e, dt, structs) {
     const S = state.combat;
-    const rel = e.def.release, ar = e.def.arrow;
-    if (rel && !e.opened && e.hp <= e.maxHp * rel.atHpFrac) { e.opened = true; releaseDevils(e, rel.count); }
+    const rel = e.def.release, ar = e.def.arrow, sd = e.def.selfDestruct;
+    if (rel && !e.opened && e.hp <= e.maxHp * rel.atHpFrac) {
+      e.opened = true; releaseDevils(e, rel.count);
+      if (sd) e.fuse = S.t + sd.fuseSec;       // start the 20s self-destruct fuse on opening
+    }
+    // Survived the fuse (wasn't killed in time)? Blow up now — clears the stalemate with a bang.
+    if (e.fuse != null && S.t >= e.fuse) { caravanSelfDestruct(e, structs); return; }
 
     // ARROW: nearest elf in range first, else nearest tower/OUT body in range
     e.atkCd -= dt;
@@ -3502,6 +3517,12 @@
       // HP bar sits above the SPRITE (scaled to its size), wider for the big units.
       const bw = Math.max(30, Math.min(size * 0.6, 160));
       hpBar(e.x, e.y - size * 0.4 - 10, bw, (size > 200 ? 8 : 4), e.hp / e.maxHp, '#6cc24a', '#d9484a');
+      // Caravan self-destruct fuse: a countdown over it, going urgent-red in the final warnSec.
+      if (e.def.arrow && e.fuse != null && !frozen) {
+        const left = Math.max(0, e.fuse - S.t);
+        const urgent = left <= ((e.def.selfDestruct && e.def.selfDestruct.warnSec) || 2);
+        text(`💥 ${Math.ceil(left)}`, e.x, e.y - size * 0.4 - 36, urgent ? 34 : 26, urgent ? '#ff4a2a' : '#ffd24a');
+      }
     }
 
     // projectiles
