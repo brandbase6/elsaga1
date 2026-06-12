@@ -919,6 +919,7 @@
   function openSheet(portal) {
     state.selected = portal;
     state.selectedTower = null;          // tapping a portal drops any tower AoE highlight
+    state.pendingRangerGuard = false;    // a fresh portal view is never the ranger-guard stepper
     const L = portal.legion, plvl = portal.portalLevel;
     const spawnNow = CONFIG.PORTAL.elvesPerLevel[plvl];
     const nextLvl = plvl + 1;
@@ -986,10 +987,12 @@
     // RANGER GUARD (Ranger Lv1000 ult): send up to 25 loose rangers to guard any tower. Appended
     // LAST so it's the bottom-right button — appearing at Lv1000 doesn't reflow the task buttons.
     if (portal.key === 'ranger' && legionUltimate('ranger')) {
+      const cap = rangerGuardCapacity();
       acts.appendChild(mkBtn(
         'Ranger Guard',
-        portal.loose < 1 ? 'No loose rangers' : `Send up to ${CONFIG.RANGER_GUARD_CAP} to a tower (flag range)`,
-        { disabled: state.phase !== 'day' || portal.loose < 1, onClick: () => armRangerGuard() }
+        portal.loose < 1 ? 'No loose rangers' : cap < 1 ? 'No towers with open slots'
+          : `Bulk-deploy across towers (${CONFIG.RANGER_GUARD_CAP}/tower, flag range)`,
+        { disabled: state.phase !== 'day' || portal.loose < 1 || cap < 1, onClick: () => openRangerGuardStepper(portal) }
       ));
     }
 
@@ -1004,6 +1007,7 @@
   /* --- The count stepper: pick how many loose elves go on the chosen task --- */
   function openStepper(portal, task) {
     state.pendingTask = task;
+    state.pendingRangerGuard = false;    // switching to a task stepper leaves ranger-guard mode
     // Build tasks: stepCount = NUMBER OF TOWERS (default 1). Other tasks: number of elves.
     state.stepCount = task.build ? 1 : Math.min(Math.max(task.min, 1), portal.loose);
     renderStepper();
@@ -1012,6 +1016,32 @@
   function renderStepper() {
     const portal = state.selected;
     const step = document.getElementById('stepper');
+
+    // --- RANGER GUARD: bulk-deploy rangers across towers. Steps by RG_STEP (10 = one tower's
+    //     worth) then the loose remainder; caps at min(loose rangers, total open guard slots).
+    //     The middle shows how many TOWERS the chosen count would fill. ---
+    if (state.pendingRangerGuard) {
+      if (!portal) { step.classList.remove('open'); return; }
+      const max = rangerGuardMax(portal);
+      state.stepCount = snapRangerGuard(state.stepCount, max);
+      const stops = rangerGuardStops(max);
+      const { towersHit } = distributeRangerGuard(portal, state.stepCount, true);   // dry-run for the label
+      document.getElementById('stepTitle').textContent = 'Ranger Guard';
+      document.getElementById('stepSub').textContent = `${CONFIG.RANGER_GUARD_CAP} per tower · flag range`;
+      document.getElementById('stepCount').innerHTML =
+        `${state.stepCount}<span class="of">rangers · ${towersHit} tower${towersHit === 1 ? '' : 's'}</span>`;
+      document.getElementById('stepMinus').disabled = state.stepCount <= (stops[0] || 0);
+      document.getElementById('stepPlus').disabled = state.stepCount >= max;
+      const sl = document.getElementById('stepSlider');
+      sl.min = stops[0] || 0; sl.max = max; sl.step = 1; sl.value = state.stepCount;
+      sl.classList.toggle('hidden', stops.length <= 1);
+      const cB = document.getElementById('stepConfirm');
+      cB.textContent = `Guard ${state.stepCount} Ranger${state.stepCount === 1 ? '' : 's'} →`;
+      cB.disabled = max < 1;
+      step.classList.add('open');
+      return;
+    }
+
     if (!portal || !state.pendingTask) { step.classList.remove('open'); return; }
     const task = state.pendingTask;
 
@@ -1084,13 +1114,23 @@
     });
   }
 
-  // stepper buttons
-  document.getElementById('stepMinus').onclick = () => { state.stepCount--; renderStepper(); };
-  document.getElementById('stepPlus').onclick  = () => { state.stepCount++; renderStepper(); };
+  // stepper buttons — ranger-guard mode steps by RG_STEP (10); renderStepper re-snaps to a valid stop.
+  document.getElementById('stepMinus').onclick = () => { state.stepCount += state.pendingRangerGuard ? -RG_STEP : -1; renderStepper(); };
+  document.getElementById('stepPlus').onclick  = () => { state.stepCount += state.pendingRangerGuard ?  RG_STEP :  1; renderStepper(); };
   // slider: drag straight to any count (incl. all the way to max), updates the same state
   document.getElementById('stepSlider').oninput = (e) => { state.stepCount = +e.target.value; renderStepper(); };
   document.getElementById('stepConfirm').onclick = () => {
-    const portal = state.selected, task = state.pendingTask;
+    const portal = state.selected;
+    // RANGER GUARD: distribute the chosen rangers across eligible towers, then close/refresh.
+    if (state.pendingRangerGuard) {
+      if (portal) distributeRangerGuard(portal, state.stepCount, false);
+      state.pendingRangerGuard = false;
+      renderHUD();
+      if (portal && portal.loose <= 0) closeSheet(); else if (portal) openSheet(portal);
+      draw();
+      return;
+    }
+    const task = state.pendingTask;
     if (!portal || !task) return;
     const n = state.stepCount;
     // Build tasks enter PLACEMENT mode instead of queuing immediately (§15):
@@ -1201,6 +1241,52 @@
     document.getElementById('placeCancel').style.display = 'none';
     hideBanner();                                          // no "filled" confirmation — just do it
     renderHUD(); draw();
+  }
+
+  /* --- RANGER GUARD bulk-deploy (slider): pick a count of rangers (in tens + the loose
+     remainder) and spread them across eligible towers, 10 per tower, all at once. --- */
+  const RG_STEP = CONFIG.RANGER_GUARD_CAP;   // one tower's worth per step (10)
+  function rangerGuardEligibleTowers() {
+    return state.towers.filter((t) => !t.building && t.hp > 0 && (t.rangerGuard || 0) < CONFIG.RANGER_GUARD_CAP);
+  }
+  function rangerGuardCapacity() {           // total open guard slots across eligible towers
+    const CAP = CONFIG.RANGER_GUARD_CAP;
+    return rangerGuardEligibleTowers().reduce((s, t) => s + (CAP - (t.rangerGuard || 0)), 0);
+  }
+  function rangerGuardMax(portal) {          // can't deploy more than loose rangers or open slots
+    return Math.min(portal.loose, rangerGuardCapacity());
+  }
+  function rangerGuardStops(max) {           // 27 → [10,20,27]; 8 → [8]; 30 → [10,20,30]
+    const stops = [];
+    for (let v = RG_STEP; v < max; v += RG_STEP) stops.push(v);
+    if (max > 0) stops.push(max);
+    return stops;
+  }
+  function snapRangerGuard(v, max) {         // round a raw value to the nearest valid stop
+    const stops = rangerGuardStops(max);
+    if (!stops.length) return 0;
+    return stops.reduce((b, s) => (Math.abs(s - v) < Math.abs(b - v) ? s : b), stops[0]);
+  }
+  // Spread `count` rangers across eligible towers (fill each to CAP in order). dryRun = just measure.
+  function distributeRangerGuard(portal, count, dryRun) {
+    const CAP = CONFIG.RANGER_GUARD_CAP;
+    const want = Math.min(count, portal.loose);
+    let remaining = want, towersHit = 0;
+    for (const t of rangerGuardEligibleTowers()) {
+      if (remaining <= 0) break;
+      const take = Math.min(CAP - (t.rangerGuard || 0), remaining);
+      if (take > 0) { towersHit++; if (!dryRun) t.rangerGuard = (t.rangerGuard || 0) + take; remaining -= take; }
+    }
+    const placed = want - remaining;
+    if (!dryRun) portal.loose -= placed;
+    return { towersHit, placed };
+  }
+  function openRangerGuardStepper(portal) {
+    state.pendingTask = null;
+    state.pendingRangerGuard = true;
+    const max = rangerGuardMax(portal);
+    state.stepCount = snapRangerGuard(Math.min(RG_STEP, max), max);   // default to the first stop
+    renderStepper();
   }
 
   // Placement rules (§3):
