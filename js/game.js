@@ -1250,12 +1250,15 @@
       if (p.dead) continue;
       if (Math.hypot(x - p.x, y - p.y) < CONFIG.PORTAL.radius + 40) return false;
     }
-    // no two towers may visibly OVERLAP — keep them at least a diamond apart. The diamond's
-    // vertex radius is 34×towerScale×√2, so two of them need ~that×1.8 between centers.
+    // Keep towers from overlapping — but measure the DIAMOND way. Towers are squares rotated
+    // 45°, so use the L1 (|dx|+|dy|) distance, which matches that shape: it lets diagonally-
+    // adjacent diamonds pack flush (edges meeting) while keeping the same vertical/horizontal
+    // spacing, instead of a circle that reserves a wasteful diagonal gap. Threshold a touch
+    // under a full diamond so they kiss like the player likes.
     const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
     const towerGap = Math.max(56, 34 * TS * Math.SQRT2 * 1.8);
     for (const t of state.towers) {
-      if (Math.hypot(x - t.x, y - t.y) < towerGap) return false;
+      if (Math.abs(x - t.x) + Math.abs(y - t.y) < towerGap) return false;
     }
     return true;
   }
