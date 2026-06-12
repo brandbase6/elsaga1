@@ -3307,8 +3307,10 @@
     }
     for (const t of state.towers) {
       if (t.building) continue;
-      if (t.assigned) t.assigned = assignedCount[t.id] || 0;
-      if (t.rangerGuard) t.rangerGuard = rangerGuardCount[t.id] || 0;
+      // Clamp to caps as a safety net: if two towers ever shared an id, the survivor count would
+      // be the SUM of both — clamping stops that from snowballing past the limit each night.
+      if (t.assigned) t.assigned = Math.min(assignedCount[t.id] || 0, guardCap(t));
+      if (t.rangerGuard) t.rangerGuard = Math.min(rangerGuardCount[t.id] || 0, CONFIG.RANGER_GUARD_CAP);
     }
     // Dawn-report combat breakdown — per-type losses, ZERO stats omitted (skip the line).
     const rl = [];
@@ -3672,6 +3674,15 @@
     state.resources = { ...s.resources }; state.kills = s.kills || 0; state.marketLevel = s.marketLevel || 0;
     s.gates.forEach((sg, i) => { if (state.gates[i]) Object.assign(state.gates[i], sg, { atkCd: 0 }); });
     state.towers = (s.towers || []).map((t) => ({ ...t, out: null }));
+    // Keep the tower-id counter AHEAD of every loaded id, so a newly-built tower can't reuse one
+    // (an id collision made the dawn write-back double a tower's assigned/guard counts each night).
+    for (const t of state.towers) if ((t.id || 0) > towerSeq) towerSeq = t.id;
+    // Heal any over-cap counts a pre-fix corrupted save may carry, so a broken save self-repairs.
+    for (const t of state.towers) {
+      t.garrison = Math.min(t.garrison || 0, CONFIG.GARRISON_MAX);
+      t.assigned = Math.min(t.assigned || 0, guardCap(t));
+      t.rangerGuard = Math.min(t.rangerGuard || 0, CONFIG.RANGER_GUARD_CAP);
+    }
     for (const sp of s.portals) {
       const p = state.portals.find((q) => q.key === sp.key); if (!p) continue;
       Object.assign(p, {
