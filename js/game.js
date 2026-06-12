@@ -13,6 +13,7 @@
     phase: 'day',                 // 'day' (planning) | 'night' (combat)
     portalUsedToday: false,       // §5 — only ONE portal activation per day
     timeBlessing: false,          // Time Blessing toggle (all-legions-1000 unlock): 2× tower elf cost, instant builds
+    timeGiftDay: null,            // v0.8: the day Time Blessing was first switched ON (ONE-USE). Button + effect gone the NEXT day.
     selected: null,               // which portal's sheet is open
     resources: { ...CONFIG.START.resources },
     gates: CONFIG.LANES.centersX.map((x, i) => {
@@ -890,7 +891,7 @@
       (state.phase === 'day' && !state.combat && repairNeeded()) ? 'flex' : 'none';
     // Time Blessing button: day only, once ALL legions are maxed (1000). Red while ON.
     const tbBtn = document.getElementById('timeBlessingBtn');
-    tbBtn.style.display = (state.phase === 'day' && !state.combat && timeBlessingUnlocked()) ? 'flex' : 'none';
+    tbBtn.style.display = (state.phase === 'day' && !state.combat && timeBlessingUnlocked() && !timeBlessingConsumed()) ? 'flex' : 'none';
     tbBtn.classList.toggle('on', !!state.timeBlessing);
     // "next attack" countdown
     const na = document.getElementById('nextAttack');
@@ -925,7 +926,8 @@
     const L = portal.legion, plvl = portal.portalLevel;
     const spawnNow = CONFIG.PORTAL.elvesPerLevel[plvl];
     const nextLvl = plvl + 1;
-    const nextYield = CONFIG.PORTAL.elvesPerLevel[nextLvl];
+    const maxPLvl = CONFIG.PORTAL.maxPortalLevel || (CONFIG.PORTAL.elvesPerLevel.length - 1);   // v0.8: hard cap (L9/L10 disabled)
+    const nextYield = nextLvl <= maxPLvl ? CONFIG.PORTAL.elvesPerLevel[nextLvl] : undefined;
     const upCost = CONFIG.PORTAL.upgradeCost[nextLvl];
     // Portal levels 9 & 10 only unlock once this legion's TASK level is maxed (1000).
     const lateLocked = !!nextYield && nextLvl >= (CONFIG.PORTAL.lateLevelReq || Infinity) && portal.legionLevel < CONFIG.RULES.maxLegionLevel;
@@ -1390,7 +1392,10 @@
   function timeBlessingUnlocked() {
     return state.portals.every((p) => p.legionLevel >= CONFIG.RULES.maxLegionLevel);
   }
-  function timeBlessingActive() { return timeBlessingUnlocked() && !!state.timeBlessing; }
+  // ONE-USE (v0.8): the day you first switch it ON is the LAST day it works. From the next day on
+  // it's spent — the button is removed and the effect can't be re-enabled. timeGiftDay records that day.
+  function timeBlessingConsumed() { return state.timeGiftDay != null && state.day > state.timeGiftDay; }
+  function timeBlessingActive() { return timeBlessingUnlocked() && !timeBlessingConsumed() && !!state.timeBlessing; }
 
   // The +25% dmg&HP MILESTONE bonus, earned by hitting RULES.levelMilestone (300) TASK levels.
   // Keyed off the portal's TASK level (p.legionLevel, capped at 300) — NOT the effective level —
@@ -1702,9 +1707,10 @@
     if (bonus.buffs) for (const k in bonus.buffs) m[k] = (m[k] || 0) + bonus.buffs[k];   // dmg/hp/spd %
     if (bonus.portalLevel) {                                                              // free PORTAL level(s)
       // Respect the late-level gate: portal lv 9/10 still require legion lv 1000.
-      const maxPortal = (p.legionLevel >= CONFIG.RULES.maxLegionLevel)
+      const hardCap = CONFIG.PORTAL.maxPortalLevel || (CONFIG.PORTAL.elvesPerLevel.length - 1);   // v0.8: L9/L10 disabled
+      const maxPortal = Math.min(hardCap, (p.legionLevel >= CONFIG.RULES.maxLegionLevel)
         ? CONFIG.PORTAL.elvesPerLevel.length - 1
-        : (CONFIG.PORTAL.lateLevelReq || CONFIG.PORTAL.elvesPerLevel.length) - 1;
+        : (CONFIG.PORTAL.lateLevelReq || CONFIG.PORTAL.elvesPerLevel.length) - 1);
       p.portalLevel = Math.min(p.portalLevel + bonus.portalLevel, maxPortal);
     }
     state.marketLevel++;
@@ -3656,7 +3662,7 @@
 
   function serializeState() {
     return {
-      v: SAVE_VERSION, day: state.day, portalUsedToday: state.portalUsedToday, timeBlessing: state.timeBlessing,
+      v: SAVE_VERSION, day: state.day, portalUsedToday: state.portalUsedToday, timeBlessing: state.timeBlessing, timeGiftDay: state.timeGiftDay,
       resources: { ...state.resources }, kills: state.kills, marketLevel: state.marketLevel,
       gates: state.gates.map((g) => ({ x: g.x, y: g.y, hp: g.hp, maxHP: g.maxHP, w: g.w })),
       towers: state.towers.filter((t) => !t.building).map((t) => ({ ...t, out: null })),  // built towers only
@@ -3671,6 +3677,7 @@
   function applySnapshot(s) {
     Object.assign(state, freshGameState());     // clean slate, then overlay the snapshot
     state.day = s.day; state.phase = 'day'; state.portalUsedToday = !!s.portalUsedToday; state.timeBlessing = !!s.timeBlessing;
+    state.timeGiftDay = (s.timeGiftDay == null ? null : s.timeGiftDay);   // v0.8: one-use Time Blessing (old saves lack it → null = unused)
     state.resources = { ...s.resources }; state.kills = s.kills || 0; state.marketLevel = s.marketLevel || 0;
     s.gates.forEach((sg, i) => { if (state.gates[i]) Object.assign(state.gates[i], sg, { atkCd: 0 }); });
     state.towers = (s.towers || []).map((t) => ({ ...t, out: null }));
@@ -3797,7 +3804,7 @@
   // TIME BLESSING sheet — portal-styled; a single OFF(purple)/ON(red) toggle. ON = 2× tower elf
   // cost but towers build instantly (no dawn wait). Unlocks once all legions are maxed (1000).
   function openTimeBlessingSheet() {
-    if (state.phase !== 'day' || state.combat || !timeBlessingUnlocked()) return;
+    if (state.phase !== 'day' || state.combat || !timeBlessingUnlocked() || timeBlessingConsumed()) return;
     state.selected = null; state.pendingTask = null; state.selectedTower = null;
     const on = !!state.timeBlessing;
     document.getElementById('sheetAccent').style.background = on ? '#e06a6a' : '#b48ae0';
@@ -3809,13 +3816,20 @@
     const btn = document.createElement('button');
     btn.className = 'tbToggle' + (on ? ' on' : '');
     btn.innerHTML = `Time Blessing<span class="sub">${on ? 'ON' : 'OFF'}</span>`;
-    btn.onclick = () => { state.timeBlessing = !state.timeBlessing; openTimeBlessingSheet(); renderHUD(); draw(); };
+    btn.onclick = () => {
+      state.timeBlessing = !state.timeBlessing;
+      // ONE-USE: the FIRST time it's switched on, lock today as its last day (button gone tomorrow).
+      if (state.timeBlessing && state.timeGiftDay == null) state.timeGiftDay = state.day;
+      openTimeBlessingSheet(); renderHUD(); draw();
+    };
     acts.appendChild(btn);
-    document.getElementById('sheetNote').textContent =
-      '2x elf cost when activated. Instantly builds towers with no wait time. Warning: tower actions cannot be undone.';
+    const spent = state.timeGiftDay === state.day;   // already activated today → remind it's the last day
+    document.getElementById('sheetNote').textContent = spent
+      ? '⏳ SPENT — today is its LAST day; the button is gone tomorrow. 2× elf cost while ON; towers build instantly (no dawn wait). Tower actions cannot be undone.'
+      : '⏳ ONE USE: switching it on makes TODAY the last day you can use it — the button is gone tomorrow. 2× elf cost while ON; towers build instantly (no dawn wait). Tower actions cannot be undone.';
     themeSheet();
   }
-  document.getElementById('timeBlessingBtn').onclick = () => { if (state.phase === 'day' && !state.combat && timeBlessingUnlocked()) openTimeBlessingSheet(); };
+  document.getElementById('timeBlessingBtn').onclick = () => { if (state.phase === 'day' && !state.combat && timeBlessingUnlocked() && !timeBlessingConsumed()) openTimeBlessingSheet(); };
 
   // VICTORY — survived night 30. Victory image fades in over 3s; song LOOPS; hold until Main Menu.
   function showVictory() {
@@ -3857,6 +3871,6 @@
   window.EL = { state, draw, renderHUD, openSheet, openTowerSheet, openGateSheet, openMarketSheet, openStatsSheet, openShrineSheet, buyBlessing, buyMarketBonus, shrineUnlocked, dropFlag, liftFlag, deployOut, outDeployValid, armRangerGuard, beginNight, endNight, CONFIG,
                 Music, showScreen, startIntro, runIntroSequence, skipIntro, goToMenu, newGame, freshGameState,
                 saveGame, loadGame, deleteSave, hasSave, serializeState, openSettingsSheet, showVictory, showDefeat,
-                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, guardCap, confirmPlacement, openStepper, renderStepper, cancelPlacement,
+                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, guardCap, confirmPlacement, openStepper, renderStepper, cancelPlacement,
                 _test: { wallSolidAt, resolveCollision, combatTick, solidStructures, towerToAttack, updateGates, aggroOnTower, placementValid, buyMarketBonus, mkt, towerAura, legionHpMult, legionDmgMult, assignRangerGuard, armRangerGuard } };  // tinker in console
 })();

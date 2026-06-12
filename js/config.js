@@ -44,6 +44,7 @@ const CONFIG = {
     elvesPerLevel: [0, 8, 16, 32, 50, 70, 95, 120, 150, 200, 300],          // L1=8 … L8=150, L9=200, L10=300
     upgradeCost:   [0, 0, 4000, 8000, 12000, 20000, 28000, 36000, 48000, 60000, 100000],  // cost to reach L2..L10
     lateLevelReq:  9,               // portal levels >= this require legionLevel >= maxLegionLevel (1000)
+    maxPortalLevel: 8,              // v0.8: HARD cap on portal level — DISABLES L9/L10 (their data above is kept intact). Set back to 10 to restore them.
   },
 
   /* The four legions (§5/§9). home = Portal Tower placement on the board.
@@ -80,7 +81,7 @@ const CONFIG = {
     // aggro MAGNET that eats concentrated fire, so it needed the same durability to hold the line.
     // Costs 2 dark-elf lives, ignores no-overlap, CAN be placed on lanes (§3). The deployed OUT
     // portal inherits this tower's SCALED maxHP, so it tanks + holds aggro longer too.
-    in:        { name: 'Teleport In', legion: 'dark',  icon: 'IN', glyphColor: '#c99bff', maxHP: 2000, aura: 113, buildDays: 2, lives: true, ignoreRules: true, points: 2 },
+    in:        { name: 'Teleport In', legion: 'dark',  icon: 'IN', glyphColor: '#c99bff', maxHP: 2000, aura: 113, buildDays: 2, lives: true, ignoreRules: true, points: 2.5 },  // v0.8: 2→2.5
   },
   GARRISON_MAX: 25,       // §15 — up to 25 garrisoned per tower (also the max ASSIGNED squad)
   GARRISON_PER_DAY: 2,    // §15 — +2/day after the initial 8 builders
@@ -100,7 +101,7 @@ const CONFIG = {
   //   towerPointsTotal  = a SINGLE shared build budget across all legions (replaces per-type caps).
   //                       Each tower costs `points` (High 3, Dark 2, Soldier 1.5); destroyed towers
   //                       free their points back. Shown per legion as "Tower Points Used: X/total".
-  RULES: { totalDays: 30, nightWindowSec: 60, maxLegionLevel: 1000, levelMilestone: 300, towerLevelBonus: 5, maxLoosePerPortal: 300, towerPointsTotal: 150,
+  RULES: { totalDays: 30, nightWindowSec: 60, maxLegionLevel: 1000, levelMilestone: 300, towerLevelBonus: 5, maxLoosePerPortal: 300, towerPointsTotal: 90,
     // No-build dead zones — where you CANNOT build a tower, summon an OUT teleport portal, or
     // plant a ranger flag (everything else still works: towers shoot in, auras/aggro reach,
     // enemies march through). `noBuildTopY` = a band across the TOP (y < value). `noBuildSideX`
