@@ -122,7 +122,7 @@ const CONFIG = {
      anymore — tower AoE/range comes ONLY from garrison now. */
   MARKET: {
     pos: { x: 180, y: 1440 },       // caravan spot: above the leftmost gate's lane, between wall & High portal
-    tapR: 95,                       // tap radius
+    tapR: 62,                       // tap radius — sized to the wagon ART only (so nearby towers stay tappable)
     // The global track: bonus[level] is offered at marketLevel; `cost` is in KILLS.
     bonuses: [
       { label: '+25% damage',       buffs: { dmg: 0.25 },                   cost: 100 },
@@ -143,7 +143,7 @@ const CONFIG = {
      (loose or tower-assigned) AND its TOWERS. Position: x = right gate, y = Market-Caravan row. */
   SHRINE: {
     pos: { x: 900, y: 1440 },       // right-gate column, Market-Caravan row
-    tapR: 95,
+    tapR: 54,                       // tap radius — sized to the temple ART only (nearby towers stay tappable)
     cost: 10000,                    // per blessing, in the legion's own resource
     per: 0.01,                      // +1% HP, +1% dmg, +1% atk speed per blessing
     totalUses: 400,                 // ONE shared pool of blessings across all 4 legions (no per-legion cap).

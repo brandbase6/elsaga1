@@ -323,10 +323,6 @@
     if (state.phase !== 'day' || state.combat) return;
     const M = CONFIG.MARKET, x = M.pos.x, y = M.pos.y;
     ctx.save();
-    // soft tap-hint ring
-    ctx.strokeStyle = 'rgba(232,200,74,0.55)'; ctx.lineWidth = 3; ctx.setLineDash([6, 9]);
-    ctx.beginPath(); ctx.arc(x, y, M.tapR, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
     // wheels
     ctx.fillStyle = '#2a1c10';
     for (const wx of [x - 36, x + 36]) { ctx.beginPath(); ctx.arc(wx, y + 30, 13, 0, Math.PI * 2); ctx.fill(); }
@@ -353,10 +349,6 @@
     if (state.phase !== 'day' || state.combat || !shrineUnlocked()) return;
     const S = CONFIG.SHRINE, x = S.pos.x, y = S.pos.y;
     ctx.save();
-    // soft tap-hint ring (cyan/holy)
-    ctx.strokeStyle = 'rgba(160,230,255,0.6)'; ctx.lineWidth = 3; ctx.setLineDash([6, 9]);
-    ctx.beginPath(); ctx.arc(x, y, S.tapR, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
     // glow
     ctx.fillStyle = 'rgba(180,235,255,0.18)';
     ctx.beginPath(); ctx.arc(x, y - 4, 46, 0, Math.PI * 2); ctx.fill();
@@ -785,15 +777,6 @@
       return;
     }
 
-    // tapped the Market Caravan? (day only) open the buff shop
-    if (state.phase === 'day' && Math.hypot(pt.x - CONFIG.MARKET.pos.x, pt.y - CONFIG.MARKET.pos.y) <= CONFIG.MARKET.tapR) {
-      openMarketSheet(); return;
-    }
-    // tapped the Shrine? (day only, once unlocked) open the blessing shop
-    if (state.phase === 'day' && shrineUnlocked() &&
-        Math.hypot(pt.x - CONFIG.SHRINE.pos.x, pt.y - CONFIG.SHRINE.pos.y) <= CONFIG.SHRINE.tapR) {
-      openShrineSheet(); return;
-    }
     // RANGER GUARD mode (Ranger Lv1000 ult): a tap on a tower sends Ranger Guards there.
     if (state.rangerGuarding) {
       for (const t of state.towers) {
@@ -801,9 +784,19 @@
       }
       showBanner('Tap a tower to send Ranger Guards. Tap the ✕ to cancel.'); return;
     }
-    // tapped a tower? open its panel
+    // tapped a tower? open its panel — checked BEFORE the Market/Shrine so a teleport tower placed
+    // next to them is always selectable (their tap area no longer pre-empts towers).
     for (const t of state.towers) {
       if (Math.hypot(pt.x - t.x, pt.y - t.y) <= 46) { openTowerSheet(t); return; }
+    }
+    // tapped the Market Caravan? (day only) open the buff shop — tap area = the wagon art only
+    if (state.phase === 'day' && Math.hypot(pt.x - CONFIG.MARKET.pos.x, pt.y - CONFIG.MARKET.pos.y) <= CONFIG.MARKET.tapR) {
+      openMarketSheet(); return;
+    }
+    // tapped the Shrine? (day only, once unlocked) open the blessing shop — tap area = the temple art only
+    if (state.phase === 'day' && shrineUnlocked() &&
+        Math.hypot(pt.x - CONFIG.SHRINE.pos.x, pt.y - CONFIG.SHRINE.pos.y) <= CONFIG.SHRINE.tapR) {
+      openShrineSheet(); return;
     }
     // tapped a STANDING gate? open its repair panel (destroyed gates are just open lane)
     const W = CONFIG.ZONES.wall;
@@ -1656,7 +1649,9 @@
      (pricier) bonus. Bonuses fold into the legion's market accumulators (dmg/hp/spd → elves
      AND towers, additive with Shrine). No AoE buff anymore. */
   function openMarketSheet() {
-    state.selected = null; state.pendingTask = null; state.selectedTower = null;
+    state.selected = null; state.pendingTask = null; state.selectedTower = null; state.pendingRangerGuard = false;
+    document.getElementById('sheetAssigned').innerHTML = '';        // no leftover portal task chips
+    document.getElementById('stepper').classList.remove('open');    // no leftover elf-count stepper
     const M = CONFIG.MARKET, lvl = state.marketLevel, done = lvl >= M.bonuses.length;
     const bonus = done ? null : M.bonuses[lvl];
     document.getElementById('sheetAccent').style.background = '#e8c84a';
@@ -1714,7 +1709,9 @@
      adds +SHRINE.spdPer ELF attack speed (that legion's elves only). */
   function openShrineSheet() {
     if (!shrineUnlocked()) return;
-    state.selected = null; state.pendingTask = null; state.selectedTower = null;
+    state.selected = null; state.pendingTask = null; state.selectedTower = null; state.pendingRangerGuard = false;
+    document.getElementById('sheetAssigned').innerHTML = '';        // no leftover portal task chips
+    document.getElementById('stepper').classList.remove('open');    // no leftover elf-count stepper
     const SH = CONFIG.SHRINE, pctPer = Math.round(SH.per * 100);
     const left = shrineUsesLeft();
     document.getElementById('sheetAccent').style.background = '#a0e6ff';
