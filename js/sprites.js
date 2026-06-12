@@ -13,8 +13,20 @@
  * reload; same filenames = drop-in replacement.
  */
 (function () {
-  const KEYS = ['ranger', 'high', 'soldier', 'dark', 'grunt', 'troll'];
+  const KEYS = ['ranger', 'high', 'soldier', 'dark', 'grunt', 'troll', 'bosstroll', 'devil'];
   const recs = {};   // key -> { idle, attack, idleOk, attackOk }
+
+  // Standalone images that don't follow the idle/attack pattern: the caravan's closed/open
+  // body states and the shared explosion blast. Loaded by exact filename.
+  const RAW_NAMES = ['caravan_closed', 'caravan_open', 'Explosion_Attack'];
+  const raws = {};   // name -> { img, ok }
+  RAW_NAMES.forEach((n) => {
+    const rec = { img: new Image(), ok: false };
+    rec.img.onload = () => { rec.ok = true; };
+    rec.img.onerror = () => { rec.ok = false; };
+    rec.img.src = `img/units/${n}.png`;
+    raws[n] = rec;
+  });
 
   function load(key) {
     if (recs[key]) return recs[key];
@@ -45,6 +57,23 @@
       ctx.translate(x, y);
       ctx.rotate(heading + Math.PI / 2);   // art faces up (-Y); align that to heading
       ctx.drawImage(img, -size / 2, -size / 2, size, size);
+      ctx.restore();
+      return true;
+    },
+
+    // Is a raw (caravan_closed/open, Explosion_Attack) image loaded?
+    readyRaw(name) { const r = raws[name]; return !!(r && r.ok); },
+
+    // Draw a raw image centered at (x,y), `size` px square, optionally rotated to `heading`
+    // (art faces up) and faded to `alpha`. Used for the caravan body + explosion bursts.
+    drawRaw(ctx, name, x, y, size, heading, alpha) {
+      const r = raws[name];
+      if (!r || !r.ok) return false;
+      ctx.save();
+      if (alpha != null) ctx.globalAlpha = alpha;
+      ctx.translate(x, y);
+      if (heading != null) ctx.rotate(heading + Math.PI / 2);
+      ctx.drawImage(r.img, -size / 2, -size / 2, size, size);
       ctx.restore();
       return true;
     },

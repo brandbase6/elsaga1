@@ -2248,6 +2248,23 @@
     return queue;
   }
 
+  // Late-game specials (night 20+): add caravans + bosstrolls ON TOP of the normal waves,
+  // spread evenly across the 3 lanes (round-robin) and staggered in time. n=1 each (no packs),
+  // spawned early since they grind down slowly. Night 30 → 1 boss + 3 caravans per lane.
+  function appendSpecials(queue, dayN, hpMul, dmgMul) {
+    const plan = (CONFIG.COMBAT.specialSchedule || {})[dayN];
+    if (!plan) return;
+    const cx = CONFIG.LANES.centersX;
+    const add = (type, count, t0, gap) => {
+      for (let i = 0; i < count; i++) {
+        const lx = cx[i % cx.length];                // round-robin across lanes (even spread)
+        queue.push({ type, lane: lx, x: lx, at: t0 + i * gap, hpMul, dmgMul, n: 1 });
+      }
+    };
+    add('bosstroll', plan.bosstroll || 0, 2, 4);     // each group restarts at lane 0 → even per lane
+    add('caravan', plan.caravan || 0, 3, 2.2);
+  }
+
   // Order a wave's units so trolls are spread through the grunts (not clumped).
   function interleaveTrolls(nGrunt, nTroll) {
     const total = nGrunt + nTroll;
@@ -2288,10 +2305,12 @@
     const dmgMul = enemyMult(dayN, sc.dmgCurve);
 
     const queue = buildWaveQueue(count, hpMul, dmgMul, dayN);
+    appendSpecials(queue, dayN, hpMul, dmgMul);   // late-game caravans/bosstrolls (night 20+)
+    queue.sort((a, b) => a.at - b.at);            // spawner reads the queue in time order
     const fighters = makeFighters();
     state.combat = {
       t: 0, timeLeft: CONFIG.RULES.nightWindowSec, speed: 1,
-      enemies: [], fighters, fighters0: fighters.length, projectiles: [], flashes: [],
+      enemies: [], fighters, fighters0: fighters.length, projectiles: [], flashes: [], explosions: [],
       queue, spawned: 0, last: null, raf: null,
       // --- per-round tallies (for the HUD + the dawn report) ---
       enemiesSlain: 0,        // enemies killed this round (shown top-center during the fight)
@@ -2346,8 +2365,9 @@
       }
     }
 
-    // age flashes
+    // age flashes + explosion bursts
     S.flashes = S.flashes.filter((f) => (f.life -= dt) > 0);
+    S.explosions = (S.explosions || []).filter((x) => (x.life -= dt) > 0);
 
     applyOutHaze();    // OUT freeze-nova window (must run before updateEnemies so frozen this frame)
     updateEnemies(dt);
@@ -2534,6 +2554,11 @@
       //     When it ends, stacks are already 0 (zeroed at freeze time). ---
       if (e.frozenCd > 0) { e.frozenCd -= dt; if (e.frozenCd <= 0) e.hazeFrozen = false; continue; }
 
+      // --- SPECIALS: Red Devils (suicide rush) and War Caravans (slow arrow tank) run their
+      //     own behavior and skip the normal grunt/troll/magnet logic. ---
+      if (e.def.suicide) { updateDevil(e, dt, structs); continue; }
+      if (e.def.arrow)   { updateCaravan(e, dt, structs); continue; }
+
       // --- PRIORITY 0 — TELEPORT MAGNET: inside a Dark teleport tower's AoE, ignore ALL other
       //     aggro/goal and beeline to smash that tower (it forces aggro within its ring). ---
       const magnet = teleportMagnet(e, structs);
@@ -2676,16 +2701,120 @@
   // damage, gets knocked back a little, and is STUNNED (stunCd > 0 = can't attack).
   function trollSlam(e, sl) {
     const S = state.combat;
+    // Boss hammer (sl.explode): the blast centers at the hammer's FORWARD point (toward where
+    // the boss faces) and shows the explosion sprite. A normal troll slams centered on itself.
+    const fwd = sl.explode ? e.def.radius * 0.8 : 0;
+    const h = (e._heading == null) ? Math.PI / 2 : e._heading;
+    const cx = e.x + Math.cos(h) * fwd, cy = e.y + Math.sin(h) * fwd;
     for (const f of S.fighters) {
-      const dx = f.x - e.x, dy = f.y - e.y, d = Math.hypot(dx, dy);
+      const dx = f.x - cx, dy = f.y - cy, d = Math.hypot(dx, dy);
       if (d > sl.radius) continue;
-      f.hp -= e.def.dmg * e.dmgMul;                       // one grunt-strike of damage (low DPS)
+      f.hp -= e.def.dmg * e.dmgMul;
       f.stunCd = Math.max(f.stunCd || 0, sl.stunSec);     // can't attack for stunSec
       if (d > 0) { f.x += (dx / d) * sl.knockback; f.y += (dy / d) * sl.knockback; }  // shove outward
       else { f.y -= sl.knockback; }
       resolveCollision(f, ELF_R, null, true);            // keep inside the wall (elves skip tower collision)
     }
-    S.flashes.push({ ring: true, x: e.x, y: e.y, r: sl.radius, life: 0.22, color: '#c89bff' });
+    if (sl.explode) spawnExplosion(cx, cy, sl.radius);
+    else S.flashes.push({ ring: true, x: e.x, y: e.y, r: sl.radius, life: 0.22, color: '#c89bff' });
+  }
+
+  // Spawn a transient explosion BURST (the Explosion sprite, ~0.5s, fading) for the devil
+  // suicide blast + the boss hammer. Purely visual — damage is applied where it's triggered.
+  function spawnExplosion(x, y, r) {
+    const S = state.combat; if (!S) return;
+    (S.explosions || (S.explosions = [])).push({ x, y, r, life: 0.5, max: 0.5 });
+  }
+
+  /* ===== RED DEVIL — TNT suicide bomber: sprint straight at the gate; explode on the first
+     elf / OUT-tower / gate / portal it reaches (small AoE), then die. ===== */
+  function updateDevil(e, dt, structs) {
+    const S = state.combat;
+    structs = structs || solidStructures();
+    const touch = e.def.radius + 10;
+    for (const f of S.fighters) if (dist(e.x, e.y, f.x, f.y) <= touch + ELF_R) return devilExplode(e, structs);
+    for (const s of structs) if (dist(e.x, e.y, s.x, s.y) <= touch + CONFIG.COLLIDE.towerR) return devilExplode(e, structs);
+    const goal = enemyGoal(e);
+    if (goal && goal.obj && dist(e.x, e.y, goal.x, goal.y) <= touch + (goal.r || CONFIG.PORTAL.radius)) return devilExplode(e, structs);
+    const gx = goal ? goal.x : e.lane, gy = goal ? goal.y : 2000;   // sprint straight down the lane
+    const d = dist(e.x, e.y, gx, gy) || 1;
+    e.x += ((gx - e.x) / d) * e.def.speed * dt;
+    e.y += ((gy - e.y) / d) * e.def.speed * dt;
+  }
+  function devilExplode(e, structs) {
+    const S = state.combat;
+    structs = structs || solidStructures();
+    const r = e.def.suicide.blastR, dmg = e.def.dmg * e.dmgMul, W = CONFIG.ZONES.wall;
+    for (const f of S.fighters) if (dist(e.x, e.y, f.x, f.y) <= r + ELF_R) f.hp -= dmg;
+    for (const s of structs) if (dist(e.x, e.y, s.x, s.y) <= r + CONFIG.COLLIDE.towerR) s.hit(dmg);
+    for (const g of state.gates) {
+      if (g.hp <= 0) continue;
+      if (Math.abs(g.x - e.x) <= g.w / 2 + r && Math.abs(W.y0 - e.y) <= r + 50) g.hp = Math.max(0, g.hp - dmg);
+    }
+    for (const p of state.portals) {
+      if (p.dead || p.hp <= 0) continue;
+      if (dist(e.x, e.y, p.x, p.y) <= r + CONFIG.PORTAL.radius) p.hp = Math.max(0, p.hp - dmg);
+    }
+    spawnExplosion(e.x, e.y, r);
+    e.hp = 0; e._spent = true;   // suicide → remove
+  }
+
+  /* ===== WAR CARAVAN — slow siege tank: grind toward the gate (bashing it), fire side ARROWS
+     at the nearest elf (then tower); at 50% HP open, stop, and release a devil swarm. ===== */
+  function updateCaravan(e, dt, structs) {
+    const S = state.combat;
+    const rel = e.def.release, ar = e.def.arrow;
+    if (rel && !e.opened && e.hp <= e.maxHp * rel.atHpFrac) { e.opened = true; releaseDevils(e, rel.count); }
+
+    // ARROW: nearest elf in range first, else nearest tower/OUT body in range
+    e.atkCd -= dt;
+    if (ar && e.atkCd <= 0) {
+      let tgt = null, bd = ar.range;
+      for (const f of S.fighters) { const d = dist(e.x, e.y, f.x, f.y); if (d <= bd) { bd = d; tgt = f; } }
+      if (!tgt) tgt = nearestTowerTarget(e, ar.range);
+      if (tgt) { e.atkCd = e.def.attackRate; fireCaravanArrow(e, tgt); }
+    }
+
+    if (e.opened) return;   // opened caravan is a stationary turret
+    // MOVE toward the gate; bash it when adjacent
+    const goal = enemyGoal(e);
+    if (!goal) return;
+    const d = dist(e.x, e.y, goal.x, goal.y);
+    if (goal.obj && d <= e.def.meleeRange + (goal.r || 0)) {
+      e._gateCd = (e._gateCd == null ? 0 : e._gateCd) - dt;
+      if (e._gateCd <= 0) { e._gateCd = e.def.attackRate; goal.obj.hp = Math.max(0, goal.obj.hp - e.def.dmg * e.dmgMul); }
+    } else {
+      const st = steerAroundTowers(e, (goal.x - e.x) / d, (goal.y - e.y) / d, e.def.radius, structs);
+      e.x += st.dx * e.def.speed * dt; e.y += st.dy * e.def.speed * dt;
+      resolveCollision(e, e.def.radius, structs);
+    }
+  }
+  function releaseDevils(e, n) {
+    const S = state.combat;
+    const dd = C.enemies.devil, hp = dd.hp * (S.hpMul || 1);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, rr = Math.random() * e.def.radius;
+      S.enemies.push({ def: dd, lane: e.lane,
+        x: e.x + Math.cos(a) * rr, y: e.y + e.def.radius * 0.4 + Math.random() * 30,
+        hp, maxHp: hp, atkCd: 0, dmgMul: e.dmgMul, freezeStacks: 0, frozenCd: 0 });
+    }
+    S.flashes.push({ ring: true, x: e.x, y: e.y, r: e.def.radius, life: 0.3, color: '#ff7a3a' });
+  }
+  function fireCaravanArrow(e, tgt) {
+    const S = state.combat, ar = e.def.arrow;
+    const side = (tgt.x >= e.x) ? 1 : -1;                 // launch from the side facing the target
+    S.projectiles.push({ x: e.x + side * e.def.radius * 0.7, y: e.y, tgt,
+      dmg: e.def.dmg * e.dmgMul, speed: ar.projSpeed, color: ar.color });
+  }
+  // nearest tower body / live OUT portal with an .hp field (for caravan arrows to damage directly)
+  function nearestTowerTarget(e, range) {
+    let best = null, bd = range == null ? Infinity : range;
+    for (const t of state.towers) {
+      if (t.building || t.hp <= 0) continue;
+      const d = dist(e.x, e.y, t.x, t.y); if (d <= bd) { bd = d; best = t; }
+      if (t.out && t.out.hp > 0) { const d2 = dist(e.x, e.y, t.out.x, t.out.y); if (d2 <= bd) { bd = d2; best = t.out; } }
+    }
+    return best;
   }
 
   function nearestEnemyInZone(f) {
@@ -3154,7 +3283,8 @@
   // an enemy's draw px = its def.radius × enemyScale[spriteKey] (per-type so grunt/troll size apart).
   // formationGap: explicit elf spacing in px (set to see/tune it); remove it (set null) to
   // go back to auto-spacing that scales with elfSize (~elfSize×0.40).
-  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 124, enemyScale: { grunt: 6.0, troll: 6.0 }, towerScale: 1.25, formationGap: 20 };
+  window.ELSpriteCfg = window.ELSpriteCfg || { elfSize: 124, towerScale: 1.25, formationGap: 20,
+    enemyScale: { grunt: 6.0, troll: 6.0, bosstroll: 6.0, caravan: 5.0, devil: 4.0 } };
   function spriteFacing(u, dt, tx, ty, restHeading) {
     const S = state.combat;
     const rest = (restHeading == null) ? Math.PI / 2 : restHeading;   // idle/default facing
@@ -3258,7 +3388,15 @@
       const ec = spriteFacing(e, dt, null, null, Math.PI / 2);
       const esc = window.ELSpriteCfg.enemyScale;
       const escale = (esc && esc[key] != null) ? esc[key] : 4.0;
-      const drew = !frozen && ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, e.def.radius * escale);
+      const size = e.def.radius * escale;
+      let drew = false;
+      if (!frozen) {
+        if (e.def.arrow) {           // CARAVAN: closed rolling body, or OPEN once it drops its gate
+          drew = ELSprites.drawRaw(ctx, e.opened ? 'caravan_open' : 'caravan_closed', e.x, e.y, size, ec.angle);
+        } else {
+          drew = ELSprites.drawUnit(ctx, key, e.x, e.y, ec.angle, ec.attacking, size);
+        }
+      }
       if (!drew) {
         // procedural body — also the frozen recolor: PURPLE = OUT freeze-nova, white = Cold-Storm.
         ctx.fillStyle = frozen ? (e.hazeFrozen ? '#a04fd0' : '#eaf6ff') : e.def.color;
@@ -3269,19 +3407,29 @@
           ctx.beginPath(); ctx.arc(e.x, e.y, e.def.radius * 0.5, 0, Math.PI * 2); ctx.fill();
         }
       }
-      // Troll slam-radius ring — a gameplay tell, drawn with the sprite or circle alike.
+      // Slam-radius ring (troll + boss) — a gameplay tell, drawn with the sprite or circle alike.
       if (e.def.slam) {
         ctx.strokeStyle = 'rgba(200,155,255,0.35)'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(e.x, e.y, e.def.slam.radius, 0, Math.PI * 2); ctx.stroke();
       }
       if (frozen) text('❄', e.x, e.y, 18, e.hazeFrozen ? '#6a1f9a' : '#3a6ea5');   // frost mark
-      const bw = e.def.slam ? 44 : 30;
-      hpBar(e.x, e.y - e.def.radius - 8, bw, 4, e.hp / e.maxHp, '#6cc24a', '#d9484a');
+      // HP bar sits above the SPRITE (scaled to its size), wider for the big units.
+      const bw = Math.max(30, Math.min(size * 0.6, 160));
+      hpBar(e.x, e.y - size * 0.4 - 10, bw, (size > 200 ? 8 : 4), e.hp / e.maxHp, '#6cc24a', '#d9484a');
     }
 
     // projectiles
     for (const pr of S.projectiles) {
       ctx.fillStyle = pr.color; ctx.beginPath(); ctx.arc(pr.x, pr.y, 4, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // explosion bursts (devil suicide + boss hammer) — the Explosion sprite, fading over ~0.5s
+    for (const x of (S.explosions || [])) {
+      const a = Math.max(0, x.life / x.max);
+      if (!ELSprites.drawRaw(ctx, 'Explosion_Attack', x.x, x.y, x.r * 2.4, 0, a)) {
+        ctx.fillStyle = `rgba(255,150,50,${a * 0.6})`;
+        ctx.beginPath(); ctx.arc(x.x, x.y, x.r, 0, Math.PI * 2); ctx.fill();
+      }
     }
     // (the "enemies slain" status is drawn by drawCombatStatus() as the TOPMOST canvas layer)
   }

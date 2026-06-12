@@ -176,6 +176,34 @@ const CONFIG = {
       troll: { name: 'War Troll', hp: 700, dmg: 20, attackRate: 3.0, speed: 36,
                radius: 38, color: '#7a5a8c', layer: 'ground', meleeRange: 70, sprite: 'troll',
                slam: { radius: 90, knockback: 26, stunSec: 1.5 } },
+
+      // ===== LATE-GAME THREATS (intro night 20+, see specialSchedule) =====
+      // BOSS TROLL: 2× a troll's size; 50× HP, 10× dmg, but attacks & moves 4× slower (75%).
+      // Its hammer SLAM is an EXPLODING AoE (uses the Explosion sprite) at the hammer's point.
+      bosstroll: { name: 'Boss Troll', hp: 35000, dmg: 200, attackRate: 12, speed: 9,
+                   radius: 76, color: '#5a3a6c', layer: 'ground', meleeRange: 110, sprite: 'bosstroll',
+                   slam: { radius: 180, knockback: 34, stunSec: 1.5, explode: true } },
+      // WAR CARAVAN: a slow siege tank. 5× troll HP, 2× troll dmg, same atk speed, 0.5× troll move.
+      // Fires a side ARROW at the nearest elf (then tower). At 50% HP it stops, opens, and
+      // releases a swarm of `release.count` Red Devils, then stays as a stationary arrow turret.
+      caravan: { name: 'War Caravan', hp: 3500, dmg: 40, attackRate: 3.0, speed: 18,
+                 radius: 60, color: '#9a6a2b', layer: 'ground', meleeRange: 55, sprite: 'caravan',
+                 arrow: { range: 520, projSpeed: 560, color: '#ff7a3a' },
+                 release: { atHpFrac: 0.5, count: 25 } },
+      // RED DEVIL: TNT suicide bomber. 0.5× grunt HP, 2× grunt move; sprints straight at the gate
+      // and EXPLODES on the first elf / OUT-tower / gate it reaches — a small AoE blast doing 20×
+      // a troll's hit. Spawned only by a War Caravan opening (never from the normal queue).
+      devil: { name: 'Red Devil', hp: 75, dmg: 400, attackRate: 0.2, speed: 120,
+               radius: 22, color: '#d83030', layer: 'ground', meleeRange: 28, sprite: 'devil',
+               suicide: { blastR: 70 } },
+    },
+
+    // Late-game special spawns by NIGHT (added ON TOP of the normal grunt/troll waves), spread
+    // evenly across the 3 lanes (round-robin). Night 30 = 1 boss + 3 caravans per lane.
+    specialSchedule: {
+      20: { caravan: 1 }, 21: { caravan: 2 }, 22: { caravan: 3 },
+      25: { caravan: 5 }, 26: { caravan: 6 }, 27: { caravan: 7 },
+      28: { caravan: 8, bosstroll: 1 }, 30: { caravan: 9, bosstroll: 3 },
     },
     // Test wave: base counts on day 1, then they GROW each night (§13.5).
     testWave: { grunt: 6 },
