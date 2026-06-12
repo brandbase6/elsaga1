@@ -87,7 +87,7 @@ const CONFIG = {
   // Per-legion ASSIGNED-GUARD squad cap (the "Fill Guard"/"+1 Guard" elves AROUND a tower).
   // Garrison (inside) still uses GARRISON_MAX. Ranger has no tower; its Lv1000 "Ranger Guard"
   // posts use RANGER_GUARD_CAP instead.
-  GUARD_CAP: { high: 25, soldier: 40, dark: 20 },
+  GUARD_CAP: { high: 15, soldier: 25, dark: 20 },   // v0.8: soldier 40→25, high 25→15 (dark/ranger unchanged)
   RANGER_GUARD_CAP: 10,   // Ranger Lv1000 ult: max rangers posted to guard ONE tower
 
   /* Game-wide rules (§1/§6) */
@@ -224,16 +224,20 @@ const CONFIG = {
       trollMax: 10,           // safety cap on total trolls in a night
     },
 
-    // Per-day difficulty scaling (testing — pushes builds to keep up).
+    // Per-day difficulty scaling.
     //   count = base + countPerDay × (day-1)          → more enemies each night
-    //   HP and DAMAGE each multiply by enemyMult(day, curve) — a separate PIECEWISE curve
-    //   interpolated linearly between its anchor points. HP is cranked HARD (enemies must
-    //   survive a maxed army long enough to reach the towers/gates/portals); damage stays a
-    //   modest curve. Both gentle early, steep after you're maxed (~day 14).
+    //   HP and DAMAGE multiply by enemyMult(day, curve) — a PIECEWISE curve interpolated
+    //   linearly between its anchor points. As of v0.8 HP and damage share the SAME curve
+    //   (enemies scale up evenly on BOTH, no longer HP-cranked): 2× at the first fight (day 3),
+    //   rising smoothly to 75× at day 30 with a gentle acceleration over the final ~10 days
+    //   (the day-20 anchor sits at 40, below the straight-line ~48, so days 20→30 are the
+    //   steepest stretch). hpCurve & dmgCurve are kept as separate but IDENTICAL arrays so they
+    //   can diverge again later if wanted. Every unit (grunt→boss) scales by the same mul, so
+    //   all the enemy-to-enemy proportions in the roster above stay intact.
     scaling: {
       countPerDay: 3,     // +3 grunts every night
-      hpCurve:  [ { day: 3, mult: 2 }, { day: 9, mult: 6 }, { day: 14, mult: 40 }, { day: 30, mult: 400 } ],
-      dmgCurve: [ { day: 3, mult: 2 }, { day: 14, mult: 10 }, { day: 30, mult: 50 } ],
+      hpCurve:  [ { day: 3, mult: 2 }, { day: 20, mult: 40 }, { day: 30, mult: 75 } ],
+      dmgCurve: [ { day: 3, mult: 2 }, { day: 20, mult: 40 }, { day: 30, mult: 75 } ],
       maxPerLane: 80,     // safety cap on a single lane's spawn count
     },
 
