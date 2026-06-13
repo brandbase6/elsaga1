@@ -2485,8 +2485,15 @@
       e.bleeds = e.bleeds.filter((bl) => bl.until > S.t);
     }
 
+    // DARK "Doom Mark": detonate any mark whose fuse has elapsed (big purple AoE) BEFORE the cull
+    // so its kills count this frame. (A marked enemy that DIES early detonates in the cull below.)
+    for (const e of S.enemies) if (e.doom && S.t >= e.doom.at) { detonateDoom(e.x, e.y, e.doom.dmg, e.doom.r); e.doom = null; }
+
     // cull the dead — tally each kind first so the HUD + dawn report can show counts.
-    for (const e of S.enemies) if (e.hp <= 0) { S.enemiesSlain++; state.kills++; }   // kills bank as currency
+    for (const e of S.enemies) if (e.hp <= 0) {
+      if (e.doom) { detonateDoom(e.x, e.y, e.doom.dmg, e.doom.r); e.doom = null; }   // a marked enemy that died early still booms
+      S.enemiesSlain++; state.kills++;                                                // kills bank as currency
+    }
     S.enemies = S.enemies.filter((e) => e.hp > 0);
     for (const f of S.fighters) if (f.hp <= 0) {
       if (f.sacrificed) S.darkSacrificed++;                                  // OUT-deploy toll, not an enemy kill
@@ -3001,6 +3008,20 @@
 
       const tgt = nearestEnemyInZone(f);
       f._tgt = tgt || null;        // remembered so the sprite can face its target while firing
+
+      // DARK "Doom Mark": on a long per-elf cooldown, brand the nearest enemy (one live mark each).
+      // Detonates after a fuse (see combatTick) for 1/10 the OUT blast, scaled by THIS elf's dmg
+      // bonuses (legion level + Market + Shrine via legionDmgMult, plus its guard-damage bonus).
+      if (f.legionKey === 'dark') {
+        const dm = C.doomMark;
+        if (f.doomCd == null) f.doomCd = Math.random() * dm.recastSec;   // stagger first casts so they don't all fire at once
+        f.doomCd -= dt;
+        if (f.doomCd <= 0 && tgt && !tgt.doom) {
+          const dmg = C.outExplodeBase * dm.dmgFrac * legionDmgMult(f.level, 'dark') * (1 + (f.guardDmg || 0));
+          tgt.doom = { at: S.t + dm.fuseSec, dmg, r: dm.radius };
+          f.doomCd = dm.recastSec;
+        }
+      }
       if (tgt) {
         const baseReach = (st.mode === 'ranged' ? st.range : st.meleeReach) * (f.legionKey === 'ranger' ? rangerReachMult : 1);
         // melee: keep clear of a big troll's sprite (stand at its edge), else the base reach
@@ -3159,6 +3180,15 @@
     const radius = CONFIG.RADII.darkOutAoE;
     for (const e of S.enemies) if (dist(e.x, e.y, o.x, o.y) <= radius) e.hp -= dmg;
     S.flashes.push({ ring: true, x: o.x, y: o.y, r: radius, life: 0.35, color: '#c99bff' });
+  }
+
+  // DARK "Doom Mark" detonation: a big AoE that damages every enemy in `radius`, with a light-purple
+  // EXPANDING ring FX. `dmg` was computed at cast time (1/10 the OUT blast, scaled by the caster's
+  // dmg bonuses) and stored on the mark, so it reflects the Dark legion's power when it was cast.
+  function detonateDoom(x, y, dmg, radius) {
+    const S = state.combat; if (!S) return;
+    for (const e of S.enemies) if (dist(e.x, e.y, x, y) <= radius) e.hp -= dmg;
+    S.flashes.push({ ring: true, expand: true, x, y, r: radius, life: 0.45, life0: 0.45, color: '#d9a8ff' });
   }
 
   // A destroyed PORTAL detonates: radius = its leash ring, damage = 10× a Dark OUT explosion
@@ -3497,7 +3527,7 @@
     // flashes (attack lines + AoE rings)
     for (const fl of S.flashes) {
       ctx.globalAlpha = Math.max(0, fl.life * 6);
-      if (fl.ring) { ctx.strokeStyle = fl.color; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(fl.x, fl.y, fl.r, 0, Math.PI * 2); ctx.stroke(); }
+      if (fl.ring) { const rr = fl.expand ? fl.r * (1 - Math.max(0, fl.life) / fl.life0) : fl.r; ctx.strokeStyle = fl.color; ctx.lineWidth = fl.expand ? 4 : 6; ctx.beginPath(); ctx.arc(fl.x, fl.y, rr, 0, Math.PI * 2); ctx.stroke(); }
       else { ctx.strokeStyle = fl.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(fl.x1, fl.y1); ctx.lineTo(fl.x2, fl.y2); ctx.stroke(); }
     }
     ctx.globalAlpha = 1;
@@ -3553,6 +3583,10 @@
       if (e.bleeding && !frozen) {   // "Open Wounds" bleed tell — a small red drip on the enemy
         ctx.fillStyle = '#c0202a';
         ctx.beginPath(); ctx.arc(e.x + e.def.radius * 0.5, e.y + e.def.radius * 0.5, Math.max(4, e.def.radius * 0.18), 0, Math.PI * 2); ctx.fill();
+      }
+      if (e.doom) {   // Doom Mark tell — a light-purple dot hovering above the enemy's head
+        ctx.fillStyle = '#b66cff';
+        ctx.beginPath(); ctx.arc(e.x, e.y - size * 0.4 - 24, 8, 0, Math.PI * 2); ctx.fill();
       }
       // HP bar sits above the SPRITE (scaled to its size), wider for the big units.
       const bw = Math.max(30, Math.min(size * 0.6, 160));

@@ -284,6 +284,12 @@ const CONFIG = {
     outHaze: { duration: 3, freezeSec: 5 },
     outDeployCost: 4,             // Dark elf LIVES per OUT deploy (from the tower's assigned guards; at the Lv1000 special, from LOOSE dark elves first)
     outExplodeBase: 6000,         // base OUT-portal death-explosion damage (×Dark dmg mult), STOCK from level 0 (no longer a Lv1000 ult). At a maxed Dark legion (~10.75×) ≈ 64k — one-shots a day-30 grunt cluster in the AoE.
+    // DARK "DOOM MARK" curse (v0.8): each Dark elf, on a long per-elf cooldown, brands the NEAREST
+    // enemy with a sigil; after `fuseSec` it DETONATES a big AoE on enemies. Damage = `dmgFrac` of the
+    // OUT-portal blast — outExplodeBase × dmgFrac × the caster's full Dark dmg mult (legion level +
+    // Market + Shrine via legionDmgMult) × (1 + that elf's guard-damage bonus). One live mark per enemy.
+    // A marked enemy killed before the fuse ends still detonates. Light-purple expanding ring FX.
+    doomMark: { recastSec: 10, fuseSec: 3, radius: 220, dmgFrac: 0.1 },
 
     /* Per-legion TOWER PERKS — bonuses an elf gets while assigned to its legion's tower.
        These are lost the moment that tower is destroyed (the elf is just a normal elf again). */
