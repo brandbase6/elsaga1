@@ -169,25 +169,25 @@ const CONFIG = {
     // Enemy roster. attackRate = seconds between hits. dmg anchored to the Grunt strike.
     // hp set to the §12 yardstick (100); per-day scaling below ramps it up.
     enemies: {
-      grunt: { name: 'Grunt Orc', hp: 450, dmg: 20, attackRate: 2.0, speed: 60,
+      grunt: { name: 'Grunt Orc', hp: 300, dmg: 20, attackRate: 2.0, speed: 60,
                radius: 26, color: '#6f8a3c', layer: 'ground', meleeRange: 40, sprite: 'grunt' },
       // War Troll (§13): beefy + slow. Instead of a normal hit it casts a SMALL-radius
       // AoE "slam" every `attackRate` sec that does one Grunt-strike of damage (low DPS)
       // but KNOCKS BACK and STUNS (can't attack) every elf caught in the blast.
-      troll: { name: 'War Troll', hp: 2100, dmg: 20, attackRate: 3.0, speed: 36,
+      troll: { name: 'War Troll', hp: 1400, dmg: 20, attackRate: 3.0, speed: 36,
                radius: 38, color: '#7a5a8c', layer: 'ground', meleeRange: 70, sprite: 'troll',
                slam: { radius: 90, knockback: 26, stunSec: 1.5 } },
 
       // ===== LATE-GAME THREATS (intro night 20+, see specialSchedule) =====
       // BOSS TROLL: 2× a troll's size; 50× HP, 10× dmg, but attacks & moves 4× slower (75%).
       // Its hammer SLAM is an EXPLODING AoE (uses the Explosion sprite) at the hammer's point.
-      bosstroll: { name: 'Boss Troll', hp: 105000, dmg: 200, attackRate: 12, speed: 9,
+      bosstroll: { name: 'Boss Troll', hp: 70000, dmg: 200, attackRate: 12, speed: 9,
                    radius: 76, color: '#5a3a6c', layer: 'ground', meleeRange: 110, sprite: 'bosstroll',
                    slam: { radius: 180, knockback: 34, stunSec: 1.5, explode: true } },
       // WAR CARAVAN: a slow siege tank. 5× troll HP, 2× troll dmg, same atk speed, 0.5× troll move.
       // Fires a side ARROW at the nearest elf (then tower). At 50% HP it stops, opens, and
       // releases a swarm of `release.count` Red Devils, then stays as a stationary arrow turret.
-      caravan: { name: 'War Caravan', hp: 10500, dmg: 40, attackRate: 3.0, speed: 18,
+      caravan: { name: 'War Caravan', hp: 7000, dmg: 40, attackRate: 3.0, speed: 18,
                  radius: 60, color: '#9a6a2b', layer: 'ground', meleeRange: 55, sprite: 'caravan',
                  arrow: { range: 520, projSpeed: 560, color: '#ff7a3a' },
                  release: { atHpFrac: 0.5, count: 25 },
@@ -197,7 +197,7 @@ const CONFIG = {
       // RED DEVIL: TNT suicide bomber. 0.5× grunt HP, 2× grunt move; sprints straight at the gate
       // and EXPLODES on the first elf / OUT-tower / gate it reaches — a small AoE blast doing 20×
       // a troll's hit. Spawned only by a War Caravan opening (never from the normal queue).
-      devil: { name: 'Red Devil', hp: 225, dmg: 400, attackRate: 0.2, speed: 120,
+      devil: { name: 'Red Devil', hp: 150, dmg: 400, attackRate: 0.2, speed: 120,
                radius: 22, color: '#d83030', layer: 'ground', meleeRange: 28, sprite: 'devil',
                suicide: { blastR: 70 } },
     },
