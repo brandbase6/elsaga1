@@ -146,7 +146,7 @@ const CONFIG = {
     pos: { x: 900, y: 1440 },       // right-gate column, Market-Caravan row
     tapR: 54,                       // tap radius — sized to the temple ART only (nearby towers stay tappable)
     cost: 10000,                    // per blessing, in the legion's own resource
-    per: 0.0025,                    // v0.8: +0.25% HP, +0.25% dmg, +0.25% atk speed per blessing (was +1%)
+    per: 0.005,                     // v0.8: +0.5% HP, +0.5% dmg, +0.5% atk speed per blessing (was +1%, briefly +0.25%)
     totalUses: 400,                 // ONE shared pool of blessings across all 4 legions (no per-legion cap).
                                     // A legion that dies returns its uses (and loses its blessings) to the pool.
   },

@@ -1761,9 +1761,9 @@
     if ((state.resources[res] || 0) < SH.cost) return;        // can't afford
     state.resources[res] -= SH.cost;
     p.shrineUses  = (p.shrineUses  || 0) + 1;                 // spend one from the shared pool
-    p.blessingHp  = (p.blessingHp  || 0) + SH.per;            // +0.25% HP
-    p.blessingDmg = (p.blessingDmg || 0) + SH.per;            // +0.25% damage
-    p.blessingSpd = (p.blessingSpd || 0) + SH.per;            // +0.25% attack speed
+    p.blessingHp  = (p.blessingHp  || 0) + SH.per;            // +0.5% HP
+    p.blessingDmg = (p.blessingDmg || 0) + SH.per;            // +0.5% damage
+    p.blessingSpd = (p.blessingSpd || 0) + SH.per;            // +0.5% attack speed
     refreshLegionHP(key);                                     // HP grew → rescale portal + standing towers
     showBanner(`${L.name}: Blessing +${+(SH.per * 100).toFixed(2)}% (now +${+(p.blessingSpd * 100).toFixed(2)}% each) · ${shrineUsesLeft()} uses left`);
     renderHUD(); openShrineSheet(); draw();
