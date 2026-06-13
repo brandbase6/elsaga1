@@ -39,10 +39,10 @@ const CONFIG = {
     maxHP: 60000,                                      // ×10 (playtest)
     radius: 46,                                        // smaller nexus — units are the focus
     leashRadius: 220,                                  // dotted defend ring (§8/§17)
-    // §5 — index = level 1..10. L9 (200 spawn) & L10 (300 spawn) ONLY unlock once that legion's
-    // TASK level hits maxLegionLevel (1000); see openSheet's upgrade gating.
-    elvesPerLevel: [0, 8, 16, 32, 50, 70, 95, 120, 150, 200, 300],          // L1=8 … L8=150, L9=200, L10=300
-    upgradeCost:   [0, 0, 4000, 8000, 12000, 20000, 28000, 36000, 48000, 60000, 100000],  // cost to reach L2..L10
+    // §5 — index = level 1..10. L9 (135 spawn) & L10 (150 spawn) ONLY unlock once that legion's
+    // TASK level hits maxLegionLevel (1000); see openSheet's upgrade gating. (Also disabled by maxPortalLevel:8 in v0.8.)
+    elvesPerLevel: [0, 8, 16, 32, 50, 75, 90, 105, 120, 135, 150],          // v0.8 recurve: L5 70→75, then a smooth +15/level ramp L6→L10 (caps at 150, down from 300)
+    upgradeCost:   [0, 0, 4000, 8000, 12000, 20000, 30000, 44000, 60000, 78000, 100000],  // cost to reach L2..L10 (v0.8: L6–L9 re-scaled so cost/added-elf climbs steadily to 100k @ L10)
     lateLevelReq:  9,               // portal levels >= this require legionLevel >= maxLegionLevel (1000)
     maxPortalLevel: 8,              // v0.8: HARD cap on portal level — DISABLES L9/L10 (their data above is kept intact). Set back to 10 to restore them.
   },
