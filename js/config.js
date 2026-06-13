@@ -76,7 +76,7 @@ const CONFIG = {
     // Archer Tower (Soldier): garrisoned archers fire on enemies; its aura also HEALS
     // nearby Soldier elves (see COMBAT.elfTowerBuff.archerHeal). Collision is general now
     // (all towers are solid via COLLIDE), so the old solid/solidR/aggroR keys are gone.
-    archer:    { name: 'Archer',     legion: 'soldier', icon: '🏹', glyphColor: '#cdeccd', maxHP: 2000, aura: 188, buildDays: 2, points: 1.5 },
+    archer:    { name: 'Archer',     legion: 'soldier', icon: '🏹', glyphColor: '#cdeccd', maxHP: 2000, aura: 207, buildDays: 2, points: 1.5 },  // v0.8: aura 188→207 (+10%)
     // Dark Elf teleport IN tower (§9.3): 2000 HP — parity with the other towers (was 800). It's the
     // aggro MAGNET that eats concentrated fire, so it needed the same durability to hold the line.
     // Costs 2 dark-elf lives, ignores no-overlap, CAN be placed on lanes (§3). The deployed OUT
@@ -326,7 +326,7 @@ const CONFIG = {
       // next dawn like other 0-night tasks), but `sacrifice` means they never come back.
       { id:'veteran', name:'Veteranize', min:1, max:99, days:1, res:'food', amt:1000, levelAmt:1, sacrifice:true,
         desc:'Sacrifice loose elves → 1000 food + 1 level each (gone for good) · 0 nights' },
-      { id:'buildG', name:'Build Archer Tower', min:8, max:8,  days:2, build:true, towerType:'archer', levelAmt:5 },
+      { id:'buildG', name:'Build Archer Tower', min:4, max:4,  days:2, build:true, towerType:'archer', levelAmt:5 },  // v0.8: cost 8→4 elves
     ],
     dark: [
       // Button order (Brandon): Iron Market, then Dark Elf Market, then Black Market, then Build.
