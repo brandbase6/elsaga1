@@ -260,8 +260,8 @@ const CONFIG = {
       in:        { mode: 'none' },                                            // teleport tower doesn't attack
     },
     garrisonPctPer: 0.01,         // each garrisoned elf: +1% tower DAMAGE and +1% AoE/range (max 25 → +25%)
-    levelDmgPerLevel: 0.005,      // +0.5% damage per legion level (elves+towers)
-    levelHpPerLevel: 0.005,       // +0.5% MAX HP per legion level (elves+towers)
+    levelDmgPerLevel: 0.01,       // v0.8: +1% damage per legion level (elves+towers; GATES scale with Ranger level via this)
+    levelHpPerLevel: 0.01,        // v0.8: +1% MAX HP per legion level (elves+towers+portal nexus; GATES scale with Ranger level via this)
     // MILESTONE: reaching RULES.levelMilestone (300) TASK levels earns this much EXTRA DAMAGE
     // AND HP — a flat bonus added to both level multipliers. Triggered by TASK level only (not
     // the tower/ranger effective-level bonuses), so it never drops if a tower or rangers are lost.
