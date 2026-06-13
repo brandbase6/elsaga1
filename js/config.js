@@ -260,6 +260,12 @@ const CONFIG = {
       in:        { mode: 'none' },                                            // teleport tower doesn't attack
     },
     garrisonPctPer: 0.01,         // each garrisoned elf: +1% tower DAMAGE and +1% AoE/range (max 25 → +25%)
+    // SOLDIER "Open Wounds" BLEED (v0.8): every Soldier-elf hit AND every Archer-tower arrow applies
+    // a STACKING bleed — the target takes `pctPerSec` of THAT hit's damage per second for `durationSec`.
+    // Stacks accumulate with sustained fire. It's a % of the real hit, so it scales with the attacker's
+    // dmg buffs (level/Market/garrison) — built to rival the High lightning-crit (~+165% avg) on a soldier
+    // who keeps the target alive a few seconds. Tuned: 40%/sec × 4s. Set pctPerSec:0 to disable.
+    bleed: { pctPerSec: 0.40, durationSec: 4 },
     levelDmgPerLevel: 0.01,       // v0.8: +1% damage per legion level (elves+towers; GATES scale with Ranger level via this)
     levelHpPerLevel: 0.01,        // v0.8: +1% MAX HP per legion level (elves+towers+portal nexus; GATES scale with Ranger level via this)
     // MILESTONE: reaching RULES.levelMilestone (300) TASK levels earns this much EXTRA DAMAGE

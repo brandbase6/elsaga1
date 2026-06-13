@@ -2474,6 +2474,17 @@
     updateGates(dt);
     updateProjectiles(dt);
 
+    // SOLDIER "Open Wounds" bleed: sum each enemy's active bleed stacks and apply the DoT here,
+    // BEFORE the cull, so a bleed-out counts toward kills/tallies. `e.bleeding` drives the red tell.
+    for (const e of S.enemies) {
+      if (!e.bleeds || !e.bleeds.length) { e.bleeding = false; continue; }
+      let dps = 0;
+      for (const bl of e.bleeds) if (bl.until > S.t) dps += bl.dps;
+      if (dps > 0) e.hp -= dps * dt;
+      e.bleeding = dps > 0;
+      e.bleeds = e.bleeds.filter((bl) => bl.until > S.t);
+    }
+
     // cull the dead — tally each kind first so the HUD + dawn report can show counts.
     for (const e of S.enemies) if (e.hp <= 0) { S.enemiesSlain++; state.kills++; }   // kills bank as currency
     S.enemies = S.enemies.filter((e) => e.hp > 0);
@@ -2793,6 +2804,15 @@
       e.frozenCd = cf.frozenSec;                       // freeze now
       e.freezeStacks = 0;                              // (also re-zeroed when the freeze ends)
     }
+  }
+
+  // SOLDIER "Open Wounds" bleed: a STACKING damage-over-time. Each call adds one stack dealing
+  // `bleed.pctPerSec` of the triggering HIT's damage per second for `bleed.durationSec`. Stacks
+  // accumulate (sustained fire ramps the DoT). Ticked in combatTick BEFORE the cull so bleed
+  // kills count. Applied by every Soldier-elf hit and every Archer-tower arrow.
+  function applyBleed(e, hitDmg) {
+    const b = C.bleed; if (!b || !b.pctPerSec || hitDmg <= 0) return;
+    (e.bleeds || (e.bleeds = [])).push({ dps: hitDmg * b.pctPerSec, until: state.combat.t + b.durationSec });
   }
 
   // War Troll slam: AoE around the troll. Every elf inside takes one Grunt-strike of
@@ -3181,6 +3201,8 @@
       tgt.hp -= dmg;                                   // melee + hitscan mages = instant
       state.combat.flashes.push({ x1: f.x, y1: f.y, x2: tgt.x, y2: tgt.y, life: 0.1, color: st.color });
     }
+    // SOLDIER "Open Wounds": every Soldier-elf hit applies a stacking bleed (% of this hit).
+    if (f.legionKey === 'soldier') applyBleed(tgt, dmg);
     // PERKS for High elves ASSIGNED to a tower, based on WHICH tower they guard. The buff
     // PERSISTS for the rest of the night even if the tower is destroyed (we key off the
     // type stored on the fighter, not a live tower lookup), so the elves fight on as if it
@@ -3247,7 +3269,7 @@
           if (tgt) {
             t.atkCd = fireRate(atk.rate);
             // tag the source tower so the hit makes the enemy retaliate (arrow tags on impact)
-            if (atk.mode === 'arrow') S.projectiles.push({ x: t.x, y: t.y, tgt, dmg: atk.dmg * scale, speed: atk.projSpeed, color: '#cdeccd', srcTower: t });
+            if (atk.mode === 'arrow') S.projectiles.push({ x: t.x, y: t.y, tgt, dmg: atk.dmg * scale, speed: atk.projSpeed, color: '#cdeccd', srcTower: t, bleed: t.type === 'archer' });
             else { tgt.hp -= atk.dmg * scale; aggroOnTower(tgt, t); S.flashes.push({ x1: t.x, y1: t.y, x2: tgt.x, y2: tgt.y, life: 0.12, color: atk.airFirst ? '#ffd24a' : '#fff' }); }
           }
         }
@@ -3280,7 +3302,7 @@
     for (const pr of S.projectiles) {
       if (!pr.tgt || pr.tgt.hp <= 0) { pr.dead = true; continue; }
       const d = dist(pr.x, pr.y, pr.tgt.x, pr.tgt.y);
-      if (d <= 10) { pr.tgt.hp -= pr.dmg; if (pr.srcTower) aggroOnTower(pr.tgt, pr.srcTower); pr.dead = true; }
+      if (d <= 10) { pr.tgt.hp -= pr.dmg; if (pr.srcTower) aggroOnTower(pr.tgt, pr.srcTower); if (pr.bleed) applyBleed(pr.tgt, pr.dmg); pr.dead = true; }
       else { const k = (pr.speed * dt) / d; pr.x += (pr.tgt.x - pr.x) * k; pr.y += (pr.tgt.y - pr.y) * k; }
     }
     S.projectiles = S.projectiles.filter((pr) => !pr.dead);
@@ -3528,6 +3550,10 @@
         ctx.beginPath(); ctx.arc(e.x, e.y, e.def.slam.radius, 0, Math.PI * 2); ctx.stroke();
       }
       if (frozen) text('❄', e.x, e.y, 18, e.hazeFrozen ? '#6a1f9a' : '#3a6ea5');   // frost mark
+      if (e.bleeding && !frozen) {   // "Open Wounds" bleed tell — a small red drip on the enemy
+        ctx.fillStyle = '#c0202a';
+        ctx.beginPath(); ctx.arc(e.x + e.def.radius * 0.5, e.y + e.def.radius * 0.5, Math.max(4, e.def.radius * 0.18), 0, Math.PI * 2); ctx.fill();
+      }
       // HP bar sits above the SPRITE (scaled to its size), wider for the big units.
       const bw = Math.max(30, Math.min(size * 0.6, 160));
       hpBar(e.x, e.y - size * 0.4 - 10, bw, (size > 200 ? 8 : 4), e.hp / e.maxHp, '#6cc24a', '#d9484a');
@@ -3872,5 +3898,5 @@
                 Music, showScreen, startIntro, runIntroSequence, skipIntro, goToMenu, newGame, freshGameState,
                 saveGame, loadGame, deleteSave, hasSave, serializeState, openSettingsSheet, showVictory, showDefeat,
                 buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, guardCap, confirmPlacement, openStepper, renderStepper, cancelPlacement,
-                _test: { wallSolidAt, resolveCollision, combatTick, solidStructures, towerToAttack, updateGates, aggroOnTower, placementValid, buyMarketBonus, mkt, towerAura, legionHpMult, legionDmgMult, assignRangerGuard, armRangerGuard } };  // tinker in console
+                _test: { wallSolidAt, resolveCollision, combatTick, solidStructures, towerToAttack, updateGates, aggroOnTower, placementValid, buyMarketBonus, mkt, towerAura, legionHpMult, legionDmgMult, assignRangerGuard, armRangerGuard, applyBleed } };  // tinker in console
 })();
