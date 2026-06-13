@@ -1727,7 +1727,7 @@
     state.selected = null; state.pendingTask = null; state.selectedTower = null; state.pendingRangerGuard = false;
     document.getElementById('sheetAssigned').innerHTML = '';        // no leftover portal task chips
     document.getElementById('stepper').classList.remove('open');    // no leftover elf-count stepper
-    const SH = CONFIG.SHRINE, pctPer = Math.round(SH.per * 100);
+    const SH = CONFIG.SHRINE, pctPer = +(SH.per * 100).toFixed(2);   // 0.0025 → 0.25 (not rounded to 0)
     const left = shrineUsesLeft();
     document.getElementById('sheetAccent').style.background = '#a0e6ff';
     document.getElementById('sheetTitle').textContent = 'THE SHRINE';
@@ -1739,7 +1739,7 @@
       const p = state.portals.find((q) => q.key === key);
       if (p.dead) continue;                                   // fallen legion: no button (uses already returned)
       const L = CONFIG.LEGIONS[key], res = L.resource;
-      const have = +(blessing(key) * 100).toFixed(0), afford = (state.resources[res] || 0) >= SH.cost;
+      const have = +(blessing(key) * 100).toFixed(2), afford = (state.resources[res] || 0) >= SH.cost;
       acts.appendChild(mkBtn(
         `${L.name} Blessing`,
         left < 1 ? 'No shrine uses left'
@@ -1761,11 +1761,11 @@
     if ((state.resources[res] || 0) < SH.cost) return;        // can't afford
     state.resources[res] -= SH.cost;
     p.shrineUses  = (p.shrineUses  || 0) + 1;                 // spend one from the shared pool
-    p.blessingHp  = (p.blessingHp  || 0) + SH.per;            // +1% HP
-    p.blessingDmg = (p.blessingDmg || 0) + SH.per;            // +1% damage
-    p.blessingSpd = (p.blessingSpd || 0) + SH.per;            // +1% attack speed
+    p.blessingHp  = (p.blessingHp  || 0) + SH.per;            // +0.25% HP
+    p.blessingDmg = (p.blessingDmg || 0) + SH.per;            // +0.25% damage
+    p.blessingSpd = (p.blessingSpd || 0) + SH.per;            // +0.25% attack speed
     refreshLegionHP(key);                                     // HP grew → rescale portal + standing towers
-    showBanner(`${L.name}: Blessing +${Math.round(SH.per * 100)}% (now +${Math.round(p.blessingSpd * 100)}% each) · ${shrineUsesLeft()} uses left`);
+    showBanner(`${L.name}: Blessing +${+(SH.per * 100).toFixed(2)}% (now +${+(p.blessingSpd * 100).toFixed(2)}% each) · ${shrineUsesLeft()} uses left`);
     renderHUD(); openShrineSheet(); draw();
   }
 

@@ -127,12 +127,12 @@ const CONFIG = {
     // The global track: bonus[level] is offered at marketLevel; `cost` is in KILLS.
     bonuses: [
       { label: '+25% damage',       buffs: { dmg: 0.25 },                   cost: 100 },
-      { label: '+1 portal level',   portalLevel: 1,                         cost: 200 },
+      { label: '+25% HP',           buffs: { hp: 0.25 },                    cost: 200 },   // v0.8: was +1 portal level
       { label: '+10% attack speed', buffs: { spd: 0.10 },                   cost: 300 },
-      { label: '+1 portal level',   portalLevel: 1,                         cost: 400 },
-      { label: '+25% damage',       buffs: { dmg: 0.25 },                   cost: 550 },
+      { label: '+25% damage',       buffs: { dmg: 0.25 },                   cost: 400 },   // v0.8: was +1 portal level
+      { label: '+25% HP',           buffs: { hp: 0.25 },                    cost: 550 },   // v0.8: was +25% damage
       { label: '+15% attack speed', buffs: { spd: 0.15 },                   cost: 750 },
-      { label: '+50% damage',       buffs: { dmg: 0.50 },                   cost: 1000 },
+      { label: '+50% damage & HP',  buffs: { dmg: 0.50, hp: 0.50 },         cost: 1000 },  // v0.8: added +50% HP
       { label: '+25% attack speed', buffs: { spd: 0.25 },                   cost: 1500 },
     ],
   },
@@ -146,7 +146,7 @@ const CONFIG = {
     pos: { x: 900, y: 1440 },       // right-gate column, Market-Caravan row
     tapR: 54,                       // tap radius — sized to the temple ART only (nearby towers stay tappable)
     cost: 10000,                    // per blessing, in the legion's own resource
-    per: 0.01,                      // +1% HP, +1% dmg, +1% atk speed per blessing
+    per: 0.0025,                    // v0.8: +0.25% HP, +0.25% dmg, +0.25% atk speed per blessing (was +1%)
     totalUses: 400,                 // ONE shared pool of blessings across all 4 legions (no per-legion cap).
                                     // A legion that dies returns its uses (and loses its blessings) to the pool.
   },
