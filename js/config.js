@@ -370,6 +370,15 @@ const CONFIG = {
     ],
   },
 
+  /* Direction each LEVEL task's elves walk OFF the map (and walk back IN for 1-/2-night tasks).
+     v0.9 travel animation. Codes: N S E W NE NW SE SW. Build tasks are excluded (no travel). */
+  TASK_EXIT: {
+    gather: 'N', train: 'N', veteran: 'N',          // Soldier → north (up the center lane)
+    farm: 'NW', hunt: 'NW', retreat: 'NW',          // Ranger → upper-left
+    trades: 'SW', grow: 'SW',                        // High → lower-left
+    market: 'NE', mine: 'E', ironmkt: 'SE',         // Dark → upper-right / right / lower-right
+  },
+
   /* Colors / theme */
   THEME: {
     battlefieldTop: '#3a7d34', battlefieldBot: '#4f9e3e',

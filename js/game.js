@@ -15,6 +15,7 @@
     timeBlessing: false,          // Time Blessing toggle (all-legions-1000 unlock): 2× tower elf cost, instant builds
     timeGiftDay: null,            // v0.8: the day Time Blessing was first switched ON (ONE-USE). Button + effect gone the NEXT day.
     tacticianPath: null,          // v0.8: 'advance' | 'fortify' once the Master Elf Tactician Path is chosen (permanent, one-time)
+    dayWalkers: [],               // v0.9: transient list of task elves walking off-map / back in (cosmetic; not saved)
     selected: null,               // which portal's sheet is open
     resources: { ...CONFIG.START.resources },
     gates: CONFIG.LANES.centersX.map((x, i) => {
@@ -360,6 +361,7 @@
     drawWallAndGates();
     drawTowers();
     drawPortals();
+    drawDayWalkers();      // v0.9: task elves walking off to / back from their tasks (day only)
     drawGhost();
     drawCombat();   // enemies, fighters, projectiles, night timer (no-op when not fighting)
     drawWallRoof();        // wall/gate roof overlay — OVER units pressed against the barrier
@@ -657,6 +659,60 @@
       hpBar(gate.x, W.y0 - 26, gate.w, 12, gate.hp / gate.maxHP, T.gateGood, T.gateLow);
   }
 
+  /* DAY TASK TRAVEL (v0.9) — when elves are assigned to a LEVEL task they walk off the map toward
+     that task's edge (50% speed, as a blob); 1- & 2-night tasks walk BACK in at dawn. Cosmetic only:
+     loose counts are committed in the game logic (so saves stay correct) — these walkers just animate
+     the bodies (returners are hidden from the portal formation via p._incoming until they arrive). A
+     tiny day-only rAF loop runs ONLY while walkers exist. */
+  let dayRaf = null, dayLast = null;
+  const EXIT_VEC = { N:[0,-1], S:[0,1], E:[1,0], W:[-1,0], NE:[0.71,-0.71], NW:[-0.71,-0.71], SE:[0.71,0.71], SW:[-0.71,0.71] };
+  function taskExitDir(task) { const v = EXIT_VEC[(CONFIG.TASK_EXIT && CONFIG.TASK_EXIT[task.id]) || 'N'] || EXIT_VEC.N; return { x: v[0], y: v[1] }; }
+  function walkSpeed(key) { return ((CONFIG.COMBAT.elf[key] && CONFIG.COMBAT.elf[key].speed) || 70) * 0.5; }   // 50% of the legion's elf speed
+
+  function spawnLeavingWalker(portal, task, count) {
+    const dir = taskExitDir(task), far = 1.5 * Math.max(VW, VH);
+    (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
+      x: portal.x, y: portal.y, tx: portal.x + dir.x * far, ty: portal.y + dir.y * far, speed: walkSpeed(portal.key), mode: 'leaving' });
+    ensureDayLoop();
+  }
+  function spawnReturningWalker(portal, task, count) {
+    const dir = taskExitDir(task), far = 1.5 * Math.max(VW, VH);
+    portal._incoming = (portal._incoming || 0) + count;   // hide these from the portal formation until they arrive
+    (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
+      x: portal.x + dir.x * far, y: portal.y + dir.y * far, tx: portal.x, ty: portal.y, speed: walkSpeed(portal.key), mode: 'returning' });
+    // the day loop is kicked off by endNight once the phase flips to 'day'
+  }
+  function updateDayWalkers(dt) {
+    const W = state.dayWalkers; if (!W || !W.length) return;
+    for (let i = W.length - 1; i >= 0; i--) {
+      const w = W[i], dx = w.tx - w.x, dy = w.ty - w.y, d = Math.hypot(dx, dy) || 1, step = w.speed * dt;
+      if (d <= step) {
+        if (w.mode === 'returning') { const p = state.portals.find((q) => q.key === w.portalKey); if (p) p._incoming = Math.max(0, (p._incoming || 0) - w.count); }
+        W.splice(i, 1);
+      } else { w.x += (dx / d) * step; w.y += (dy / d) * step; }
+    }
+  }
+  function drawDayWalkers() {
+    if (state.phase !== 'day' || state.combat) return;
+    const W = state.dayWalkers; if (!W || !W.length) return;
+    const gap = dayElfGap();
+    for (const w of W) {
+      const p = state.portals.find((q) => q.key === w.portalKey), L = p ? p.legion : CONFIG.LEGIONS[w.legionKey];
+      for (const q of clusterPositions(w.x, w.y, w.count, gap, gap * 0.8)) drawElfAt(q.x, q.y, w.legionKey, L);
+    }
+  }
+  function dayLoopStep(ts) {
+    const now = ts || performance.now();
+    if (dayLast == null) dayLast = now;
+    const dt = Math.min((now - dayLast) / 1000, 0.05); dayLast = now;
+    updateDayWalkers(dt); draw();
+    if (state.phase === 'day' && state.dayWalkers && state.dayWalkers.length) dayRaf = requestAnimationFrame(dayLoopStep);
+    else { dayRaf = null; dayLast = null; }
+  }
+  function ensureDayLoop() {
+    if (!dayRaf && state.phase === 'day' && state.dayWalkers && state.dayWalkers.length) { dayLast = null; dayRaf = requestAnimationFrame(dayLoopStep); }
+  }
+
   function drawPortals() {
     for (const p of state.portals) {
       if (p.dead) continue;                    // destroyed portals are gone from the map entirely
@@ -707,7 +763,7 @@
        Ranger  → one growing circular blob (phyllotaxis pack)
      Drawn behind the portal card so the nexus + label stay readable. */
   function drawElfFormation(p) {
-    const n = p.loose;
+    const n = p.loose - (p._incoming || 0);   // hide task elves still walking BACK in (drawn by drawDayWalkers)
     if (n <= 0) return;
     const L = p.legion;
     ({
@@ -1197,6 +1253,7 @@
           state.towers = state.towers.filter((t) => t.id !== a.towerId);
         }
         portal.assignments.splice(+b.dataset.i, 1);
+        state.dayWalkers = (state.dayWalkers || []).filter((w) => !(w.mode === 'leaving' && w.portalKey === portal.key && w.taskId === a.task.id));  // v0.9: cancel the walk-off too
         renderHUD(); openSheet(portal); draw();
       };
     });
@@ -1241,6 +1298,7 @@
     }
     portal.loose -= n;
     portal.assignments.push({ task, count: n, refund });
+    if (!task.build) spawnLeavingWalker(portal, task, n);   // v0.9: elves walk off toward the task's edge
     state.pendingTask = null;
     renderHUD();
     // QoL: if that assignment emptied the loose pool, auto-close the menu (one less click —
@@ -2119,6 +2177,8 @@
 
   // END DAY → NIGHT: lock this day's assignments and send elves away (§14 step 7).
   function beginNight() {
+    state.dayWalkers = [];                                  // v0.9: stop any in-flight task travel — night takes over
+    for (const p of state.portals) p._incoming = 0;
     for (const p of state.portals) {
       for (const a of p.assignments) {
         const nights = a.task.days - 1;            // 0 = back by dusk to defend tonight
@@ -2243,7 +2303,11 @@
           }
           // Return elves to loose — EXCEPT build crews (now garrisoned), 0-night task elves
           // who already rejoined loose at dusk (alreadyLoose), and SACRIFICE tasks (gone for good).
-          if (!t.build && !a.alreadyLoose && !t.sacrifice) p.loose = Math.min(p.loose + n, CONFIG.RULES.maxLoosePerPortal);
+          if (!t.build && !a.alreadyLoose && !t.sacrifice) {
+            const before = p.loose;
+            p.loose = Math.min(p.loose + n, CONFIG.RULES.maxLoosePerPortal);
+            if (p.loose - before > 0) spawnReturningWalker(p, t, p.loose - before);   // v0.9: walk them back in from the task's edge
+          }
         } else {
           staying.push(a);  // still away (e.g. day 1 of a 2-day task)
         }
@@ -2279,6 +2343,7 @@
     saveGame();              // autosave the new day's start
     showReport(`Dawn — Day ${state.day}`, lines.length ? lines : ['A quiet night. Nothing to report.']);
     renderHUD(); draw();
+    ensureDayLoop();         // v0.9: animate returning task elves walking back in
   }
 
   bn.onclick = () => {
@@ -4062,6 +4127,6 @@
   window.EL = { state, draw, renderHUD, openSheet, openTowerSheet, openGateSheet, openMarketSheet, openStatsSheet, openShrineSheet, buyBlessing, buyMarketBonus, shrineUnlocked, dropFlag, liftFlag, deployOut, outDeployValid, armRangerGuard, beginNight, endNight, CONFIG,
                 Music, showScreen, startIntro, runIntroSequence, skipIntro, goToMenu, newGame, freshGameState,
                 saveGame, loadGame, deleteSave, hasSave, serializeState, openSettingsSheet, showVictory, showDefeat,
-                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, openTacticianSheet, choosePath, tacticianUnlocked, guardCap, confirmPlacement, openStepper, renderStepper, cancelPlacement,
-                _test: { wallSolidAt, resolveCollision, combatTick, solidStructures, towerToAttack, updateGates, aggroOnTower, placementValid, buyMarketBonus, mkt, towerAura, legionHpMult, legionDmgMult, assignRangerGuard, armRangerGuard, applyBleed } };  // tinker in console
+                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, openTacticianSheet, choosePath, tacticianUnlocked, guardCap, spawnLeavingWalker, spawnReturningWalker, ensureDayLoop, confirmPlacement, openStepper, renderStepper, cancelPlacement,
+                _test: { wallSolidAt, resolveCollision, combatTick, solidStructures, towerToAttack, updateGates, aggroOnTower, placementValid, buyMarketBonus, mkt, towerAura, legionHpMult, legionDmgMult, assignRangerGuard, armRangerGuard, applyBleed, updateDayWalkers } };  // tinker in console
 })();
