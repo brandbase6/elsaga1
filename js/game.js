@@ -199,15 +199,35 @@
   // is fully playable with no art, and improves as each piece arrives. gate1/2/3 = left/center/right.
   const ENV = (function () {
     // internal key → actual filename in img/env/ (the wall file is "walls.png", plural)
-    const FILES = { field: 'field', lanes: 'lanes', wall: 'walls', gate1: 'gate1', gate2: 'gate2', gate3: 'gate3', forest: 'forest' };
+    const FILES = { field: 'field', lanes: 'lanes', houses: 'houses', wall: 'walls', gate1: 'gate1', gate2: 'gate2', gate3: 'gate3', forest: 'forest' };
+    // Per-layer code-cast SHADOW recipes (a key with no entry → that layer draws with NO shadow).
+    // Each is PRE-RENDERED ONCE to an offscreen canvas at load time (so there's zero per-frame blur
+    // cost — we just blit the baked result). dx/dy = offset, blur = softness, passes = stack count
+    // (more passes → darker/thicker cast). Tune these freely.
+    const SHADOW = {
+      houses: { color: 'rgba(0,0,0,0.5)',  blur: 14, dx: 0, dy: 4,   passes: 1 },   // light + tight (≈ the button box-shadow: 0 4px 14px rgba(0,0,0,.5))
+      forest: { color: 'rgba(0,0,0,0.8)',  blur: 26, dx: 0, dy: 0,   passes: 2 },   // thick dark halo bleeding from the forest's INNER edges + the top transparent gaps
+      wall:   { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },   // cast NORTH (up) onto the field above the wall
+      gate1:  { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
+      gate2:  { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
+      gate3:  { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
+    };
     const recs = {};
+    function buildShadowed(k, img) {
+      const sh = SHADOW[k]; if (!sh) return img;                 // no recipe → draw the raw image as-is
+      const c = document.createElement('canvas'); c.width = VW; c.height = VH;
+      const cx = c.getContext('2d');
+      cx.shadowColor = sh.color; cx.shadowBlur = sh.blur; cx.shadowOffsetX = sh.dx; cx.shadowOffsetY = sh.dy;
+      for (let i = 0; i < (sh.passes || 1); i++) cx.drawImage(img, 0, 0, VW, VH);   // each pass deepens the cast shadow; the last also leaves the art itself
+      return c;
+    }
     Object.keys(FILES).forEach((k) => {
       const im = new Image();
-      recs[k] = { img: im, ok: false };
-      im.onload = () => { recs[k].ok = true; if (typeof state !== 'undefined' && state) draw(); };   // redraw as art streams in
+      recs[k] = { ok: false, draw: im };
+      im.onload = () => { recs[k].ok = true; recs[k].draw = buildShadowed(k, im); if (typeof state !== 'undefined' && state) draw(); };
       im.src = `img/env/${FILES[k]}.png`;
     });
-    return { ready: (k) => !!(recs[k] && recs[k].ok), img: (k) => recs[k].img };
+    return { ready: (k) => !!(recs[k] && recs[k].ok), img: (k) => recs[k] && recs[k].draw };
   })();
 
   function drawForestShadows()  { if (ENV.ready('forest')) return; if (FOREST.shadow) ctx.drawImage(FOREST.shadow, 0, 0, VW, VH); }
@@ -293,7 +313,10 @@
     }
     TOWN.layer = cv;
   }
-  function drawTown() { if (TOWN.layer) ctx.drawImage(TOWN.layer, 0, 0, VW, VH); }
+  function drawTown() {
+    if (ENV.ready('houses')) { ctx.drawImage(ENV.img('houses'), 0, 0, VW, VH); return; }   // env houses art (below units) — replaces the old procedural rooftops
+    if (TOWN.layer) ctx.drawImage(TOWN.layer, 0, 0, VW, VH);
+  }
 
   /* --- NIGHT cast: during a night FIGHT, a dark-blue tint dims the whole map to read as night.
      Drawn as the last CANVAS layer (the HTML HUD stays above it). --- */
