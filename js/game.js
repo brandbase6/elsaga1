@@ -667,19 +667,33 @@
   let dayRaf = null, dayLast = null;
   const EXIT_VEC = { N:[0,-1], S:[0,1], E:[1,0], W:[-1,0], NE:[0.71,-0.71], NW:[-0.71,-0.71], SE:[0.71,0.71], SW:[-0.71,0.71] };
   function taskExitDir(task) { const v = EXIT_VEC[(CONFIG.TASK_EXIT && CONFIG.TASK_EXIT[task.id]) || 'N'] || EXIT_VEC.N; return { x: v[0], y: v[1] }; }
-  function walkSpeed(key) { return ((CONFIG.COMBAT.elf[key] && CONFIG.COMBAT.elf[key].speed) || 70) * 0.5; }   // 50% of the legion's elf speed
-
+  // Where the straight path from a portal in `dir` crosses the MAP EDGE (+ a touch of margin so the
+  // blob fully leaves / enters frame). The off-map endpoint for both leaving and returning.
+  function edgeExit(px, py, dir) {
+    let t = Infinity;
+    if (dir.x > 0) t = Math.min(t, (VW - px) / dir.x); else if (dir.x < 0) t = Math.min(t, -px / dir.x);
+    if (dir.y > 0) t = Math.min(t, (VH - py) / dir.y); else if (dir.y < 0) t = Math.min(t, -py / dir.y);
+    if (!isFinite(t)) t = Math.max(VW, VH);
+    t += 80;
+    return { x: px + dir.x * t, y: py + dir.y * t };
+  }
+  // Pace the FULL trip (portal ↔ edge) to a fixed time so leave & return stay continuous per legion
+  // AND the walk reliably completes during the day (a literal 50%-speed walk to the far top edge took
+  // ~80s, so returners never arrived → they looked "gone" all of the next day). Tune CONFIG.TASK_TRAVEL_SEC.
+  function travelSpeed(px, py, edge) {
+    return Math.hypot(edge.x - px, edge.y - py) / (CONFIG.TASK_TRAVEL_SEC || 6);
+  }
   function spawnLeavingWalker(portal, task, count) {
-    const dir = taskExitDir(task), far = 1.5 * Math.max(VW, VH);
+    const dir = taskExitDir(task), edge = edgeExit(portal.x, portal.y, dir);
     (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
-      x: portal.x, y: portal.y, tx: portal.x + dir.x * far, ty: portal.y + dir.y * far, speed: walkSpeed(portal.key), mode: 'leaving' });
+      x: portal.x, y: portal.y, tx: edge.x, ty: edge.y, speed: travelSpeed(portal.x, portal.y, edge), mode: 'leaving' });
     ensureDayLoop();
   }
   function spawnReturningWalker(portal, task, count) {
-    const dir = taskExitDir(task), far = 1.5 * Math.max(VW, VH);
+    const dir = taskExitDir(task), edge = edgeExit(portal.x, portal.y, dir);
     portal._incoming = (portal._incoming || 0) + count;   // hide these from the portal formation until they arrive
     (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
-      x: portal.x + dir.x * far, y: portal.y + dir.y * far, tx: portal.x, ty: portal.y, speed: walkSpeed(portal.key), mode: 'returning' });
+      x: edge.x, y: edge.y, tx: portal.x, ty: portal.y, speed: travelSpeed(portal.x, portal.y, edge), mode: 'returning' });
     // the day loop is kicked off by endNight once the phase flips to 'day'
   }
   function updateDayWalkers(dt) {

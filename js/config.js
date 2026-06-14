@@ -378,6 +378,7 @@ const CONFIG = {
     trades: 'SW', grow: 'SW',                        // High → lower-left
     market: 'NE', mine: 'E', ironmkt: 'SE',         // Dark → upper-right / right / lower-right
   },
+  TASK_TRAVEL_SEC: 6,   // seconds for the full off-map departure / return walk (portal ↔ map edge). Lower = brisker.
 
   /* Colors / theme */
   THEME: {
