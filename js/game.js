@@ -199,7 +199,10 @@
   // is fully playable with no art, and improves as each piece arrives. gate1/2/3 = left/center/right.
   const ENV = (function () {
     // internal key → actual filename in img/env/ (the wall file is "walls.png", plural)
-    const FILES = { field: 'field', lanes: 'lanes', houses: 'houses', wall: 'walls', gate1: 'gate1', gate2: 'gate2', gate3: 'gate3', forest: 'forest' };
+    const FILES = { field: 'field', lanes: 'lanes', houses: 'houses', wall: 'walls',
+                    gate1: 'gate1', gate2: 'gate2', gate3: 'gate3',
+                    gate1_open: 'gate1_open', gate2_open: 'gate2_open', gate3_open: 'gate3_open',   // day art: gates stand open
+                    forest: 'forest' };
     // Per-layer code-cast SHADOW recipes (a key with no entry → that layer draws with NO shadow).
     // Each is PRE-RENDERED ONCE to an offscreen canvas at load time (so there's zero per-frame blur
     // cost — we just blit the baked result). dx/dy = offset, blur = softness, passes = stack count
@@ -211,6 +214,9 @@
       gate1:  { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
       gate2:  { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
       gate3:  { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
+      gate1_open: { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
+      gate2_open: { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
+      gate3_open: { color: 'rgba(0,0,0,0.45)', blur: 18, dx: 0, dy: -12, passes: 1 },
     };
     const recs = {};
     function buildShadowed(k, img) {
@@ -638,9 +644,11 @@
     if (!ENV.ready('wall')) return;
     const T = CONFIG.THEME, W = CONFIG.ZONES.wall;
     ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);
+    const dayOpen = state.phase === 'day' && !state.combat;          // gates stand OPEN during the day, CLOSED at night
     state.gates.forEach((gate, i) => {
       if (gate.hp <= 0) return;                                      // destroyed → no gate art (open breach)
-      const gk = `gate${i + 1}`;                                     // gate1/2/3 = left/center/right
+      let gk = dayOpen ? `gate${i + 1}_open` : `gate${i + 1}`;       // gate1/2/3 = left/center/right
+      if (!ENV.ready(gk)) gk = `gate${i + 1}`;                       // fall back to the closed art if the open one is missing
       if (ENV.ready(gk)) ctx.drawImage(ENV.img(gk), 0, 0, VW, VH);
     });
     for (const gate of state.gates) if (gate.hp > 0)
