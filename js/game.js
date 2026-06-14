@@ -676,25 +676,31 @@
   // (so nothing pops on-screen); RETURNING: each elf is absorbed into the loose formation the moment
   // it reaches the portal (the formation fills gradually, no pop), removed when the tail is home.
   const OFFSCREEN_M = 70;   // extra margin past an edge before a column counts as fully gone
+  // Point + local unit direction at distance `d` along a POLYLINE. d<0 extrapolates behind the start
+  // (the column's tail); d>total extrapolates past the end (off-screen overshoot).
+  function pointAlong(path, segLens, d) {
+    const onSeg = (i, dd) => { const a = path[i], b = path[i + 1], L = segLens[i] || 1, t = dd / L;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, dx: (b.x - a.x) / L, dy: (b.y - a.y) / L }; };
+    if (d <= 0) return onSeg(0, d);
+    let acc = 0;
+    for (let i = 0; i < segLens.length; i++) { if (d <= acc + segLens[i] || i === segLens.length - 1) return onSeg(i, d - acc); acc += segLens[i]; }
+    return onSeg(segLens.length - 1, d - acc);
+  }
   function makeWalker(portal, task, count, mode) {
     const e = taskExitPoint(task), gap = dayElfGap();
     const columnLen = Math.max(0, Math.ceil(count / 2) - 1) * gap;
-    const sx = mode === 'leaving' ? portal.x : e.x, sy = mode === 'leaving' ? portal.y : e.y;
-    const tx = mode === 'leaving' ? e.x : portal.x, ty = mode === 'leaving' ? e.y : portal.y;
-    const dx = tx - sx, dy = ty - sy, len = Math.hypot(dx, dy) || 1;
-    const dirx = dx / len, diry = dy / len;
-    // LEAVING ends only once the WHOLE column has cleared the FORWARD map edge: forward distance to
-    // that edge + the column length + a margin (so the tail is fully off-screen — nothing pops).
-    let clearDist = 0;
-    if (mode === 'leaving') {
-      let t = Infinity;
-      if (dirx > 0) t = Math.min(t, (VW - sx) / dirx); else if (dirx < 0) t = Math.min(t, -sx / dirx);
-      if (diry > 0) t = Math.min(t, (VH - sy) / diry); else if (diry < 0) t = Math.min(t, -sy / diry);
-      if (!isFinite(t)) t = Math.max(VW, VH);
-      clearDist = t + columnLen + OFFSCREEN_M;
+    // FORWARD path the front follows (portal → off-map exit). RANGERS dogleg THROUGH the left gate
+    // (gate1): up to just below the gate, straight up through it, then on to the exit point.
+    let pts = [{ x: portal.x, y: portal.y }, { x: e.x, y: e.y }];
+    if (portal.key === 'ranger' && state.gates[0]) {
+      const W = CONFIG.ZONES.wall, gx = state.gates[0].x;
+      pts = [{ x: portal.x, y: portal.y }, { x: gx, y: W.y1 + 40 }, { x: gx, y: W.y0 - 40 }, { x: e.x, y: e.y }];
     }
+    if (mode === 'returning') pts.reverse();
+    const segLens = []; let totalLen = 0;
+    for (let i = 0; i < pts.length - 1; i++) { const L = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) || 0.001; segLens.push(L); totalLen += L; }
     return { portalKey: portal.key, taskId: task.id, legionKey: portal.key, count, mode,
-      sx, sy, dirx, diry, pathLen: len, columnLen, gap, clearDist,
+      path: pts, segLens, totalLen, columnLen, gap, clearDist: totalLen + columnLen + OFFSCREEN_M,
       traveled: 0, arrived: 0, speed: CONFIG.TASK_TRAVEL_SPEED || 240 };
   }
   function spawnLeavingWalker(portal, task, count) {
@@ -713,7 +719,7 @@
       w.traveled += w.speed * dt;
       if (w.mode === 'returning') {
         let arrived = 0;                                   // elves whose along-path distance has reached the portal
-        for (let k = 0; k < w.count; k++) if (w.traveled - Math.floor(k / 2) * w.gap >= w.pathLen) arrived++;
+        for (let k = 0; k < w.count; k++) if (w.traveled - Math.floor(k / 2) * w.gap >= w.totalLen) arrived++;
         if (arrived !== w.arrived) {
           const p = state.portals.find((q) => q.key === w.portalKey);
           if (p) p._incoming = Math.max(0, (p._incoming || 0) - (arrived - w.arrived));   // reveal them in the formation as they land
@@ -730,12 +736,12 @@
     const W = state.dayWalkers; if (!W || !W.length) return;
     for (const w of W) {
       const p = state.portals.find((q) => q.key === w.portalKey), L = p ? p.legion : CONFIG.LEGIONS[w.legionKey];
-      const ox = -w.diry * w.gap * 0.7, oy = w.dirx * w.gap * 0.7;    // perpendicular half-offset → two files w/ a small shoulder gap
       for (let k = 0; k < w.count; k++) {
         const along = w.traveled - Math.floor(k / 2) * w.gap;        // this elf's distance along the path
-        if (w.mode === 'returning' && along >= w.pathLen) continue;  // already home (now in the formation)
-        const side = (k % 2) ? 1 : -1;
-        drawElfAt(w.sx + w.dirx * along + ox * side, w.sy + w.diry * along + oy * side, w.legionKey, L);
+        if (w.mode === 'returning' && along >= w.totalLen) continue; // already home (now in the formation)
+        const pa = pointAlong(w.path, w.segLens, along);
+        const ox = -pa.dy * w.gap * 0.7, oy = pa.dx * w.gap * 0.7, side = (k % 2) ? 1 : -1;   // perp → two files w/ a small shoulder gap
+        drawElfAt(pa.x + ox * side, pa.y + oy * side, w.legionKey, L);
       }
     }
   }
