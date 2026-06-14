@@ -361,12 +361,12 @@
     drawWallAndGates();
     drawTowers();
     drawPortals();
-    drawDayWalkers();      // v0.9: task elves walking off to / back from their tasks (day only)
     drawGhost();
     drawCombat();   // enemies, fighters, projectiles, night timer (no-op when not fighting)
     drawWallRoof();        // wall/gate roof overlay — OVER units pressed against the barrier
     drawForestCanopies();  // tree canopies — OVER enemies/elves (they get "lost in the forest")
     drawEnvWalls();        // env wall + gates — TOP layer, ABOVE the forest AND the units (gate's transparent slit shows the action below)
+    drawDayWalkers();      // v0.9: task elves walking off / back — OVER the forest+wall so they stay visible to the screen edge (day only)
     drawCaravan();  // day-only merchant — drawn ABOVE the canopy so the shop stays visible/tappable
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
     if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
@@ -665,35 +665,25 @@
      the bodies (returners are hidden from the portal formation via p._incoming until they arrive). A
      tiny day-only rAF loop runs ONLY while walkers exist. */
   let dayRaf = null, dayLast = null;
-  const EXIT_VEC = { N:[0,-1], S:[0,1], E:[1,0], W:[-1,0], NE:[0.71,-0.71], NW:[-0.71,-0.71], SE:[0.71,0.71], SW:[-0.71,0.71] };
-  function taskExitDir(task) { const v = EXIT_VEC[(CONFIG.TASK_EXIT && CONFIG.TASK_EXIT[task.id]) || 'N'] || EXIT_VEC.N; return { x: v[0], y: v[1] }; }
-  // Where the straight path from a portal in `dir` crosses the MAP EDGE (+ a touch of margin so the
-  // blob fully leaves / enters frame). The off-map endpoint for both leaving and returning.
-  function edgeExit(px, py, dir) {
-    let t = Infinity;
-    if (dir.x > 0) t = Math.min(t, (VW - px) / dir.x); else if (dir.x < 0) t = Math.min(t, -px / dir.x);
-    if (dir.y > 0) t = Math.min(t, (VH - py) / dir.y); else if (dir.y < 0) t = Math.min(t, -py / dir.y);
-    if (!isFinite(t)) t = Math.max(VW, VH);
-    t += 80;
-    return { x: px + dir.x * t, y: py + dir.y * t };
+  // Exact off-map target POINT each level task's elves walk straight to / return from (CONFIG.TASK_EXIT).
+  function taskExitPoint(task) {
+    const p = CONFIG.TASK_EXIT && CONFIG.TASK_EXIT[task.id];
+    return p ? { x: p[0], y: p[1] } : { x: VW / 2, y: -90 };   // default: off the top-center
   }
-  // Pace the FULL trip (portal ↔ edge) to a fixed time so leave & return stay continuous per legion
-  // AND the walk reliably completes during the day (a literal 50%-speed walk to the far top edge took
-  // ~80s, so returners never arrived → they looked "gone" all of the next day). Tune CONFIG.TASK_TRAVEL_SEC.
-  function travelSpeed(px, py, edge) {
-    return Math.hypot(edge.x - px, edge.y - py) / (CONFIG.TASK_TRAVEL_SEC || 6);
-  }
+  // Pace the trip (portal ↔ exit point) to a fixed time so leave & return stay continuous per legion
+  // AND the walk reliably completes during the day. Tune CONFIG.TASK_TRAVEL_SEC.
+  function travelSpeed(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay) / (CONFIG.TASK_TRAVEL_SEC || 6); }
   function spawnLeavingWalker(portal, task, count) {
-    const dir = taskExitDir(task), edge = edgeExit(portal.x, portal.y, dir);
+    const e = taskExitPoint(task);
     (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
-      x: portal.x, y: portal.y, tx: edge.x, ty: edge.y, speed: travelSpeed(portal.x, portal.y, edge), mode: 'leaving' });
+      x: portal.x, y: portal.y, tx: e.x, ty: e.y, speed: travelSpeed(portal.x, portal.y, e.x, e.y), mode: 'leaving' });
     ensureDayLoop();
   }
   function spawnReturningWalker(portal, task, count) {
-    const dir = taskExitDir(task), edge = edgeExit(portal.x, portal.y, dir);
+    const e = taskExitPoint(task);
     portal._incoming = (portal._incoming || 0) + count;   // hide these from the portal formation until they arrive
     (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
-      x: edge.x, y: edge.y, tx: portal.x, ty: portal.y, speed: travelSpeed(portal.x, portal.y, edge), mode: 'returning' });
+      x: e.x, y: e.y, tx: portal.x, ty: portal.y, speed: travelSpeed(portal.x, portal.y, e.x, e.y), mode: 'returning' });
     // the day loop is kicked off by endNight once the phase flips to 'day'
   }
   function updateDayWalkers(dt) {
@@ -712,7 +702,15 @@
     const gap = dayElfGap();
     for (const w of W) {
       const p = state.portals.find((q) => q.key === w.portalKey), L = p ? p.legion : CONFIG.LEGIONS[w.legionKey];
-      for (const q of clusterPositions(w.x, w.y, w.count, gap, gap * 0.8)) drawElfAt(q.x, q.y, w.legionKey, L);
+      // TWO-FILE marching COLUMN: the front of the column is at (w.x,w.y); rows trail BEHIND it
+      // (opposite the travel direction), elves alternating into a LEFT and a RIGHT file.
+      let dx = w.tx - w.x, dy = w.ty - w.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+      const ox = -dy * gap * 0.5, oy = dx * gap * 0.5;     // perpendicular half-offset → the two files
+      for (let k = 0; k < w.count; k++) {
+        const row = Math.floor(k / 2), side = (k % 2) ? 1 : -1;
+        const bx = w.x - dx * row * gap, by = w.y - dy * row * gap;   // each row trails one gap behind
+        drawElfAt(bx + ox * side, by + oy * side, w.legionKey, L);
+      }
     }
   }
   function dayLoopStep(ts) {

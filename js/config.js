@@ -372,11 +372,16 @@ const CONFIG = {
 
   /* Direction each LEVEL task's elves walk OFF the map (and walk back IN for 1-/2-night tasks).
      v0.9 travel animation. Codes: N S E W NE NW SE SW. Build tasks are excluded (no travel). */
+  /* Exact off-map TARGET POINT (virtual 1080×1920 coords; pushed past the edge so the blob fully
+     leaves frame) each LEVEL task's elves walk straight to — and return from. v0.9 travel paths.
+     Tune these to land each path on its intended screen-edge spot (clear of the houses). */
   TASK_EXIT: {
-    gather: 'N', train: 'N', veteran: 'N',          // Soldier → north (up the center lane)
-    farm: 'NW', hunt: 'NW', retreat: 'NW',          // Ranger → upper-left
-    trades: 'SW', grow: 'SW',                        // High → lower-left
-    market: 'NE', mine: 'E', ironmkt: 'SE',         // Dark → upper-right / right / lower-right
+    gather: [540, -90],  train: [540, -90],  veteran: [540, -90],    // Soldier → top-center (off top)
+    farm:   [-90, 490],  hunt:  [-90, 490],  retreat: [-90, 490],    // Ranger → left edge, upper (~y675 crossing)
+    trades: [290, 2030], grow:  [290, 2030],                         // High → bottom, just right of the corner house
+    market:  [1170, 360],                                            // Dark — Black Market → right edge, upper (~y695 crossing)
+    mine:    [1170, 1460],                                           // Dark — Dark Elf Market → right edge, mid
+    ironmkt: [684, 2030],                                            // Dark — Iron Market → bottom, center-right
   },
   TASK_TRAVEL_SEC: 6,   // seconds for the full off-map departure / return walk (portal ↔ map edge). Lower = brisker.
 
