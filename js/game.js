@@ -361,12 +361,12 @@
     drawWallAndGates();
     drawTowers();
     drawPortals();
+    drawDayWalkers();      // v0.9: task columns marching off / back — UNDER the forest+wall (so they pass behind the trees & wall), day only
     drawGhost();
     drawCombat();   // enemies, fighters, projectiles, night timer (no-op when not fighting)
     drawWallRoof();        // wall/gate roof overlay — OVER units pressed against the barrier
     drawForestCanopies();  // tree canopies — OVER enemies/elves (they get "lost in the forest")
     drawEnvWalls();        // env wall + gates — TOP layer, ABOVE the forest AND the units (gate's transparent slit shows the action below)
-    drawDayWalkers();      // v0.9: task elves walking off / back — OVER the forest+wall so they stay visible to the screen edge (day only)
     drawCaravan();  // day-only merchant — drawn ABOVE the canopy so the shop stays visible/tappable
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
     if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
@@ -670,46 +670,72 @@
     const p = CONFIG.TASK_EXIT && CONFIG.TASK_EXIT[task.id];
     return p ? { x: p[0], y: p[1] } : { x: VW / 2, y: -90 };   // default: off the top-center
   }
-  // Pace the trip (portal ↔ exit point) to a fixed time so leave & return stay continuous per legion
-  // AND the walk reliably completes during the day. Tune CONFIG.TASK_TRAVEL_SEC.
-  function travelSpeed(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay) / (CONFIG.TASK_TRAVEL_SEC || 6); }
+  // A task "walker" is a TWO-FILE marching column moving in a straight line at a FIXED speed (≈ the
+  // Soldiers' pace). We track distance TRAVELED along the path; each elf trails the front by its row.
+  // The walker is removed only once the column has FULLY cleared — LEAVING: the tail is off-screen
+  // (so nothing pops on-screen); RETURNING: each elf is absorbed into the loose formation the moment
+  // it reaches the portal (the formation fills gradually, no pop), removed when the tail is home.
+  const OFFSCREEN_M = 70;   // extra margin past an edge before a column counts as fully gone
+  function makeWalker(portal, task, count, mode) {
+    const e = taskExitPoint(task), gap = dayElfGap();
+    const columnLen = Math.max(0, Math.ceil(count / 2) - 1) * gap;
+    const sx = mode === 'leaving' ? portal.x : e.x, sy = mode === 'leaving' ? portal.y : e.y;
+    const tx = mode === 'leaving' ? e.x : portal.x, ty = mode === 'leaving' ? e.y : portal.y;
+    const dx = tx - sx, dy = ty - sy, len = Math.hypot(dx, dy) || 1;
+    const dirx = dx / len, diry = dy / len;
+    // LEAVING ends only once the WHOLE column has cleared the FORWARD map edge: forward distance to
+    // that edge + the column length + a margin (so the tail is fully off-screen — nothing pops).
+    let clearDist = 0;
+    if (mode === 'leaving') {
+      let t = Infinity;
+      if (dirx > 0) t = Math.min(t, (VW - sx) / dirx); else if (dirx < 0) t = Math.min(t, -sx / dirx);
+      if (diry > 0) t = Math.min(t, (VH - sy) / diry); else if (diry < 0) t = Math.min(t, -sy / diry);
+      if (!isFinite(t)) t = Math.max(VW, VH);
+      clearDist = t + columnLen + OFFSCREEN_M;
+    }
+    return { portalKey: portal.key, taskId: task.id, legionKey: portal.key, count, mode,
+      sx, sy, dirx, diry, pathLen: len, columnLen, gap, clearDist,
+      traveled: 0, arrived: 0, speed: CONFIG.TASK_TRAVEL_SPEED || 240 };
+  }
   function spawnLeavingWalker(portal, task, count) {
-    const e = taskExitPoint(task);
-    (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
-      x: portal.x, y: portal.y, tx: e.x, ty: e.y, speed: travelSpeed(portal.x, portal.y, e.x, e.y), mode: 'leaving' });
+    (state.dayWalkers || (state.dayWalkers = [])).push(makeWalker(portal, task, count, 'leaving'));
     ensureDayLoop();
   }
   function spawnReturningWalker(portal, task, count) {
-    const e = taskExitPoint(task);
-    portal._incoming = (portal._incoming || 0) + count;   // hide these from the portal formation until they arrive
-    (state.dayWalkers || (state.dayWalkers = [])).push({ portalKey: portal.key, taskId: task.id, legionKey: portal.key, count,
-      x: e.x, y: e.y, tx: portal.x, ty: portal.y, speed: travelSpeed(portal.x, portal.y, e.x, e.y), mode: 'returning' });
+    portal._incoming = (portal._incoming || 0) + count;   // hidden from the formation until each elf reaches home
+    (state.dayWalkers || (state.dayWalkers = [])).push(makeWalker(portal, task, count, 'returning'));
     // the day loop is kicked off by endNight once the phase flips to 'day'
   }
   function updateDayWalkers(dt) {
     const W = state.dayWalkers; if (!W || !W.length) return;
     for (let i = W.length - 1; i >= 0; i--) {
-      const w = W[i], dx = w.tx - w.x, dy = w.ty - w.y, d = Math.hypot(dx, dy) || 1, step = w.speed * dt;
-      if (d <= step) {
-        if (w.mode === 'returning') { const p = state.portals.find((q) => q.key === w.portalKey); if (p) p._incoming = Math.max(0, (p._incoming || 0) - w.count); }
-        W.splice(i, 1);
-      } else { w.x += (dx / d) * step; w.y += (dy / d) * step; }
+      const w = W[i];
+      w.traveled += w.speed * dt;
+      if (w.mode === 'returning') {
+        let arrived = 0;                                   // elves whose along-path distance has reached the portal
+        for (let k = 0; k < w.count; k++) if (w.traveled - Math.floor(k / 2) * w.gap >= w.pathLen) arrived++;
+        if (arrived !== w.arrived) {
+          const p = state.portals.find((q) => q.key === w.portalKey);
+          if (p) p._incoming = Math.max(0, (p._incoming || 0) - (arrived - w.arrived));   // reveal them in the formation as they land
+          w.arrived = arrived;
+        }
+        if (w.arrived >= w.count) W.splice(i, 1);          // whole column home
+      } else {
+        if (w.traveled >= w.clearDist) W.splice(i, 1);     // leaving: whole column has marched off-screen
+      }
     }
   }
   function drawDayWalkers() {
     if (state.phase !== 'day' || state.combat) return;
     const W = state.dayWalkers; if (!W || !W.length) return;
-    const gap = dayElfGap();
     for (const w of W) {
       const p = state.portals.find((q) => q.key === w.portalKey), L = p ? p.legion : CONFIG.LEGIONS[w.legionKey];
-      // TWO-FILE marching COLUMN: the front of the column is at (w.x,w.y); rows trail BEHIND it
-      // (opposite the travel direction), elves alternating into a LEFT and a RIGHT file.
-      let dx = w.tx - w.x, dy = w.ty - w.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
-      const ox = -dy * gap * 0.5, oy = dx * gap * 0.5;     // perpendicular half-offset → the two files
+      const ox = -w.diry * w.gap * 0.7, oy = w.dirx * w.gap * 0.7;    // perpendicular half-offset → two files w/ a small shoulder gap
       for (let k = 0; k < w.count; k++) {
-        const row = Math.floor(k / 2), side = (k % 2) ? 1 : -1;
-        const bx = w.x - dx * row * gap, by = w.y - dy * row * gap;   // each row trails one gap behind
-        drawElfAt(bx + ox * side, by + oy * side, w.legionKey, L);
+        const along = w.traveled - Math.floor(k / 2) * w.gap;        // this elf's distance along the path
+        if (w.mode === 'returning' && along >= w.pathLen) continue;  // already home (now in the formation)
+        const side = (k % 2) ? 1 : -1;
+        drawElfAt(w.sx + w.dirx * along + ox * side, w.sy + w.diry * along + oy * side, w.legionKey, L);
       }
     }
   }

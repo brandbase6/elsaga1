@@ -383,7 +383,7 @@ const CONFIG = {
     mine:    [1170, 1460],                                           // Dark — Dark Elf Market → right edge, mid
     ironmkt: [684, 2030],                                            // Dark — Iron Market → bottom, center-right
   },
-  TASK_TRAVEL_SEC: 6,   // seconds for the full off-map departure / return walk (portal ↔ map edge). Lower = brisker.
+  TASK_TRAVEL_SPEED: 240,   // px/sec the task columns march (≈ the Soldiers' pace). Higher = brisker.
 
   /* Colors / theme */
   THEME: {
