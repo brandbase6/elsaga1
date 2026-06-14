@@ -193,8 +193,25 @@
     }
     FOREST.canopy = cv;
   }
-  function drawForestShadows()  { if (FOREST.shadow) ctx.drawImage(FOREST.shadow, 0, 0, VW, VH); }
-  function drawForestCanopies() { if (FOREST.canopy) ctx.drawImage(FOREST.canopy, 0, 0, VW, VH); }
+  // ENVIRONMENT ART layer (v0.9): full-board 1080×1920 transparent PNGs from img/env/, drawn in
+  // place of the procedural field / lanes / wall / gates / forest. Each LAYER independently falls
+  // back to its procedural draw until its PNG has loaded (or if the file is missing), so the game
+  // is fully playable with no art, and improves as each piece arrives. gate1/2/3 = left/center/right.
+  const ENV = (function () {
+    // internal key → actual filename in img/env/ (the wall file is "walls.png", plural)
+    const FILES = { field: 'field', lanes: 'lanes', wall: 'walls', gate1: 'gate1', gate2: 'gate2', gate3: 'gate3', forest: 'forest' };
+    const recs = {};
+    Object.keys(FILES).forEach((k) => {
+      const im = new Image();
+      recs[k] = { img: im, ok: false };
+      im.onload = () => { recs[k].ok = true; if (typeof state !== 'undefined' && state) draw(); };   // redraw as art streams in
+      im.src = `img/env/${FILES[k]}.png`;
+    });
+    return { ready: (k) => !!(recs[k] && recs[k].ok), img: (k) => recs[k].img };
+  })();
+
+  function drawForestShadows()  { if (ENV.ready('forest')) return; if (FOREST.shadow) ctx.drawImage(FOREST.shadow, 0, 0, VW, VH); }
+  function drawForestCanopies() { if (ENV.ready('forest')) { ctx.drawImage(ENV.img('forest'), 0, 0, VW, VH); return; } if (FOREST.canopy) ctx.drawImage(FOREST.canopy, 0, 0, VW, VH); }
 
   /* --- Decorative TOWN: god's-eye ROOFS of the city buildings the legions guard, along the BASE
      edges only. We're directly overhead, so only roofs are drawn. Each roof is mostly cut off by
@@ -293,10 +310,15 @@
     const T = CONFIG.THEME, Z = CONFIG.ZONES;
     ctx.clearRect(0, 0, VW, VH);
 
-    // Battlefield (green)
-    let g = ctx.createLinearGradient(0, 0, 0, Z.battlefield.y1);
-    g.addColorStop(0, T.battlefieldTop); g.addColorStop(1, T.battlefieldBot);
-    ctx.fillStyle = g; ctx.fillRect(0, Z.battlefield.y0, VW, Z.battlefield.y1);
+    // Battlefield (green) — env art if loaded, else the procedural gradient
+    let g;
+    if (ENV.ready('field')) {
+      ctx.drawImage(ENV.img('field'), 0, 0, VW, VH);
+    } else {
+      g = ctx.createLinearGradient(0, 0, 0, Z.battlefield.y1);
+      g.addColorStop(0, T.battlefieldTop); g.addColorStop(1, T.battlefieldBot);
+      ctx.fillStyle = g; ctx.fillRect(0, Z.battlefield.y0, VW, Z.battlefield.y1);
+    }
 
     // Town base (gold)
     g = ctx.createLinearGradient(0, Z.base.y0, 0, Z.base.y1);
@@ -489,6 +511,7 @@
   }
 
   function drawLanes() {
+    if (ENV.ready('lanes')) { ctx.drawImage(ENV.img('lanes'), 0, 0, VW, VH); return; }
     const T = CONFIG.THEME, { centersX, widths, width } = CONFIG.LANES;
     const yTop = CONFIG.ZONES.battlefield.y0, yBot = CONFIG.ZONES.wall.y0;
     centersX.forEach((cx, i) => {
@@ -517,6 +540,20 @@
 
   function drawWallAndGates() {
     const T = CONFIG.THEME, W = CONFIG.ZONES.wall;
+
+    // ENV ART path: stone wall PNG + a closed-gate PNG for each ALIVE gate (destroyed gate → no
+    // art, so the open lane shows through). HP bars still drawn in code on top.
+    if (ENV.ready('wall')) {
+      ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);
+      state.gates.forEach((gate, i) => {
+        if (gate.hp <= 0) return;
+        const gk = `gate${i + 1}`;                                   // gate1/2/3 = left/center/right
+        if (ENV.ready(gk)) ctx.drawImage(ENV.img(gk), 0, 0, VW, VH);
+      });
+      for (const gate of state.gates) if (gate.hp > 0)
+        hpBar(gate.x, W.y0 - 26, gate.w, 12, gate.hp / gate.maxHP, T.gateGood, T.gateLow);
+      return;
+    }
 
     // Drop shadow cast NORTH onto the battlefield by the standing wall + gates (soft, fades up).
     // Drawn only over SOLID spans — a destroyed-gate gap shows no shadow (the lane is open there).
@@ -560,6 +597,12 @@
     if (h <= 0) return;
     ctx.save();
     ctx.beginPath(); ctx.rect(0, W.y0, VW, h); ctx.clip();          // confine to the roof strip
+    // ENV ART path: redraw the top strip of the wall + alive-gate PNGs OVER the units (slip-under).
+    if (ENV.ready('wall')) {
+      ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);
+      state.gates.forEach((gate, i) => { if (gate.hp > 0 && ENV.ready(`gate${i + 1}`)) ctx.drawImage(ENV.img(`gate${i + 1}`), 0, 0, VW, VH); });
+      ctx.restore(); return;
+    }
     let g = ctx.createLinearGradient(0, W.y0, 0, W.y1);
     g.addColorStop(0, T.wall); g.addColorStop(1, T.wallShadow);
     ctx.fillStyle = g;
