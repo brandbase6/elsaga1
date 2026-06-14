@@ -91,6 +91,13 @@ const CONFIG = {
   GUARD_CAP: { high: 15, soldier: 25, dark: 20 },   // v0.8: soldier 40→25, high 25→15 (dark/ranger unchanged)
   RANGER_GUARD_CAP: 10,   // Ranger Lv1000 ult: max rangers posted to guard ONE tower
 
+  // MASTER ELF TACTICIAN PATH (v0.8) — a one-time endgame fork. Unlocks once EVERY living legion is
+  // BOTH maxed (legionLevel >= maxLegionLevel) AND at the max portal level. Picking a path is permanent.
+  TACTICIAN: {
+    advance: { towerPoints: 15, activation: 150 },   // Advance Path: +15 to the shared tower-point budget; every portal activation spawns 150 elves
+    fortify: { guardBonus: 5,  activation: 200 },     // Fortify Path: +5 GUARD slots per tower (high/soldier/dark — NOT Ranger Guard); activation spawns 200 elves
+  },
+
   /* Game-wide rules (§1/§6) */
   //   maxLegionLevel    = hard cap on TASK levels gained from actions (1000).
   //   levelMilestone    = the 300 THRESHOLD: reaching 300 TASK levels grants the +maxLevelBonus

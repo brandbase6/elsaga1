@@ -14,6 +14,7 @@
     portalUsedToday: false,       // §5 — only ONE portal activation per day
     timeBlessing: false,          // Time Blessing toggle (all-legions-1000 unlock): 2× tower elf cost, instant builds
     timeGiftDay: null,            // v0.8: the day Time Blessing was first switched ON (ONE-USE). Button + effect gone the NEXT day.
+    tacticianPath: null,          // v0.8: 'advance' | 'fortify' once the Master Elf Tactician Path is chosen (permanent, one-time)
     selected: null,               // which portal's sheet is open
     resources: { ...CONFIG.START.resources },
     gates: CONFIG.LANES.centersX.map((x, i) => {
@@ -893,6 +894,9 @@
     const tbBtn = document.getElementById('timeBlessingBtn');
     tbBtn.style.display = (state.phase === 'day' && !state.combat && timeBlessingUnlocked() && !timeBlessingConsumed()) ? 'flex' : 'none';
     tbBtn.classList.toggle('on', !!state.timeBlessing);
+    // Master Elf Tactician Path button: day only, once all living legions are maxed (1000) + max portal level, and no path picked yet.
+    const tacBtn = document.getElementById('tacticianBtn');
+    tacBtn.style.display = (state.phase === 'day' && !state.combat && tacticianUnlocked()) ? 'flex' : 'none';
     // "next attack" countdown
     const na = document.getElementById('nextAttack');
     const next = nextAttackDay();
@@ -924,7 +928,7 @@
     state.selectedTower = null;          // tapping a portal drops any tower AoE highlight
     state.pendingRangerGuard = false;    // a fresh portal view is never the ranger-guard stepper
     const L = portal.legion, plvl = portal.portalLevel;
-    const spawnNow = CONFIG.PORTAL.elvesPerLevel[plvl];
+    const spawnNow = activationYield(portal);   // Tactician path overrides the per-level yield once chosen
     const nextLvl = plvl + 1;
     const maxPLvl = CONFIG.PORTAL.maxPortalLevel || (CONFIG.PORTAL.elvesPerLevel.length - 1);   // v0.8: hard cap (L9/L10 disabled)
     const nextYield = nextLvl <= maxPLvl ? CONFIG.PORTAL.elvesPerLevel[nextLvl] : undefined;
@@ -978,7 +982,7 @@
       const buildCost = (task.build && tbBuild) ? task.min * 2 : task.min;   // Time Blessing doubles build cost
       const canStart = state.phase === 'day' && portal.loose >= buildCost && !atTowerCap;
       const sub = atTowerCap
-        ? `No tower points left (${CONFIG.RULES.towerPointsTotal} max)`
+        ? `No tower points left (${towerPointsTotal()} max)`
         : (task.build && tbBuild)
           ? `${task.lives ? `costs ${buildCost} elf lives` : `needs ${buildCost} elves`} · ⏳ instant`
           : taskSub(task);
@@ -1387,15 +1391,31 @@
     p.blessingHp = p.blessingDmg = p.blessingSpd = 0;
     refreshLegionHP(p.key);   // standing towers lose the +HP (ratio preserved)
   }
-  // TIME BLESSING — unlocks once EVERY legion's TASK level hits the cap (1000). The toggle
-  // then trades 2× tower elf-cost for INSTANT builds (no dawn wait).
+  // TIME BLESSING — v0.8: unlocks as soon as the SHRINE does (every LIVING legion at the milestone
+  // level, 300+). The toggle then trades 2× tower elf-cost for INSTANT builds (no dawn wait).
   function timeBlessingUnlocked() {
-    return state.portals.every((p) => p.legionLevel >= CONFIG.RULES.maxLegionLevel);
+    return shrineUnlocked();
   }
   // ONE-USE (v0.8): the day you first switch it ON is the LAST day it works. From the next day on
   // it's spent — the button is removed and the effect can't be re-enabled. timeGiftDay records that day.
   function timeBlessingConsumed() { return state.timeGiftDay != null && state.day > state.timeGiftDay; }
   function timeBlessingActive() { return timeBlessingUnlocked() && !timeBlessingConsumed() && !!state.timeBlessing; }
+
+  // MASTER ELF TACTICIAN PATH — unlocks once every LIVING legion is BOTH maxed (legionLevel ≥
+  // maxLegionLevel) AND at the max portal level, and no path has been chosen yet (chosen → button gone).
+  function tacticianUnlocked() {
+    if (state.tacticianPath) return false;
+    const maxP = CONFIG.PORTAL.maxPortalLevel || (CONFIG.PORTAL.elvesPerLevel.length - 1);
+    return state.portals.every((p) => p.dead || (p.legionLevel >= CONFIG.RULES.maxLegionLevel && p.portalLevel >= maxP));
+  }
+  // A portal activation's elf yield. Once a Tactician path is chosen it overrides the portal-level table.
+  function activationYield(p) {
+    return state.tacticianPath ? CONFIG.TACTICIAN[state.tacticianPath].activation : CONFIG.PORTAL.elvesPerLevel[p.portalLevel];
+  }
+  // The effective shared tower-point budget (Advance Path adds to it).
+  function towerPointsTotal() {
+    return CONFIG.RULES.towerPointsTotal + (state.tacticianPath === 'advance' ? CONFIG.TACTICIAN.advance.towerPoints : 0);
+  }
 
   // The +25% dmg&HP MILESTONE bonus, earned by hitting RULES.levelMilestone (300) TASK levels.
   // Keyed off the portal's TASK level (p.legionLevel, capped at 300) — NOT the effective level —
@@ -1488,7 +1508,10 @@
 
   // Per-tower ASSIGNED-GUARD cap (soldier 40 / high 25 / dark 20). Garrison (inside) still uses
   // GARRISON_MAX; the Ranger Lv1000 "Ranger Guard" count uses RANGER_GUARD_CAP.
-  function guardCap(tower) { return (CONFIG.GUARD_CAP && CONFIG.GUARD_CAP[tower.legionKey]) || CONFIG.GARRISON_MAX; }
+  function guardCap(tower) {
+    const base = (CONFIG.GUARD_CAP && CONFIG.GUARD_CAP[tower.legionKey]) || CONFIG.GARRISON_MAX;
+    return base + (state.tacticianPath === 'fortify' ? CONFIG.TACTICIAN.fortify.guardBonus : 0);   // Fortify Path: +5 guard slots/tower (not Ranger Guard — that uses RANGER_GUARD_CAP)
+  }
 
   // GUARD DAMAGE BONUS: +1% damage per ASSIGNED guard on a tower (tower.assigned is locked for the
   // night, so this is effectively a night-start snapshot). Applies to the tower's attack, its guard
@@ -1504,7 +1527,7 @@
   function towerPoints(type) { return (CONFIG.TOWERS[type] && CONFIG.TOWERS[type].points) || 0; }
   function towerPointsUsed() { let s = 0; for (const t of state.towers) if (t.building || t.hp > 0) s += towerPoints(t.type); return s; }
   function legionTowerPoints(key) { let s = 0; for (const t of state.towers) if ((t.building || t.hp > 0) && t.legionKey === key) s += towerPoints(t.type); return s; }
-  function towerPointsLeft() { return CONFIG.RULES.towerPointsTotal - towerPointsUsed(); }
+  function towerPointsLeft() { return towerPointsTotal() - towerPointsUsed(); }
   // Can we still fit `n` more towers of this type inside the shared budget?
   function canBuildTowers(type, n) { return towerPoints(type) * n <= towerPointsLeft() + 1e-6; }
   // Tidy points display: whole numbers plain, halves with one decimal (e.g. 1.5, 6, 7.5).
@@ -1543,7 +1566,7 @@
     const { portal, task, type } = state.placing;
     // Hard safety net: never exceed the shared tower-points budget even if a tap slipped through.
     if (towerTypeAtCap(type)) {
-      showBanner(`Not enough tower points for another ${CONFIG.TOWERS[type].name} (${CONFIG.RULES.towerPointsTotal} max).`);
+      showBanner(`Not enough tower points for another ${CONFIG.TOWERS[type].name} (${towerPointsTotal()} max).`);
       return;
     }
     const T = CONFIG.TOWERS[type];
@@ -1839,7 +1862,7 @@
         `<div class="sc-row">Dmg +<b>${mDmg}%</b> · HP +<b>${mHp}%</b> · Spd +<b>${mSpd}%</b></div>` +
         `<div class="sc-row">Legion Boon: <b>${boonTxt}</b></div>` +
         `<div class="sc-row">Legion Special: <b>${specialTxt}</b></div>` +
-        `<div class="sc-row">Tower Points Used: <b>${fmtPts(legionTowerPoints(key))}/${CONFIG.RULES.towerPointsTotal}</b></div>`;
+        `<div class="sc-row">Tower Points Used: <b>${fmtPts(legionTowerPoints(key))}/${towerPointsTotal()}</b></div>`;
       acts.appendChild(card);
     }
     document.getElementById('sheetNote').innerHTML =
@@ -3722,7 +3745,7 @@
 
   function serializeState() {
     return {
-      v: SAVE_VERSION, day: state.day, portalUsedToday: state.portalUsedToday, timeBlessing: state.timeBlessing, timeGiftDay: state.timeGiftDay,
+      v: SAVE_VERSION, day: state.day, portalUsedToday: state.portalUsedToday, timeBlessing: state.timeBlessing, timeGiftDay: state.timeGiftDay, tacticianPath: state.tacticianPath,
       resources: { ...state.resources }, kills: state.kills, marketLevel: state.marketLevel,
       gates: state.gates.map((g) => ({ x: g.x, y: g.y, hp: g.hp, maxHP: g.maxHP, w: g.w })),
       towers: state.towers.filter((t) => !t.building).map((t) => ({ ...t, out: null })),  // built towers only
@@ -3738,6 +3761,7 @@
     Object.assign(state, freshGameState());     // clean slate, then overlay the snapshot
     state.day = s.day; state.phase = 'day'; state.portalUsedToday = !!s.portalUsedToday; state.timeBlessing = !!s.timeBlessing;
     state.timeGiftDay = (s.timeGiftDay == null ? null : s.timeGiftDay);   // v0.8: one-use Time Blessing (old saves lack it → null = unused)
+    state.tacticianPath = s.tacticianPath || null;                        // v0.8: Master Elf Tactician Path choice (old saves → null = unchosen)
     state.resources = { ...s.resources }; state.kills = s.kills || 0; state.marketLevel = s.marketLevel || 0;
     s.gates.forEach((sg, i) => { if (state.gates[i]) Object.assign(state.gates[i], sg, { atkCd: 0 }); });
     state.towers = (s.towers || []).map((t) => ({ ...t, out: null }));
@@ -3891,6 +3915,33 @@
   }
   document.getElementById('timeBlessingBtn').onclick = () => { if (state.phase === 'day' && !state.combat && timeBlessingUnlocked() && !timeBlessingConsumed()) openTimeBlessingSheet(); };
 
+  // MASTER ELF TACTICIAN PATH sheet — a permanent one-time fork between two endgame builds. Picking
+  // either applies it at once (effects read live from state.tacticianPath) and removes the option.
+  function openTacticianSheet() {
+    if (state.phase !== 'day' || state.combat || !tacticianUnlocked()) return;
+    state.selected = null; state.pendingTask = null; state.selectedTower = null; state.pendingRangerGuard = false;
+    document.getElementById('sheetAssigned').innerHTML = '';
+    document.getElementById('stepper').classList.remove('open');
+    document.getElementById('sheetAccent').style.background = '#f0c040';
+    document.getElementById('sheetTitle').textContent = 'Master Elf Tactician Path';
+    document.getElementById('sheetStats').innerHTML = '<span>Choose ONE path — permanent.</span>';
+    const acts = document.getElementById('sheetActions'); acts.innerHTML = '';
+    const T = CONFIG.TACTICIAN;
+    acts.appendChild(mkBtn('Advance Path', `+${T.advance.towerPoints} Tower Points · ${T.advance.activation} elves per portal activation`,
+      { primary: true, onClick: () => choosePath('advance') }));
+    acts.appendChild(mkBtn('Fortify Path', `+${T.fortify.guardBonus} Legion elves per tower · ${T.fortify.activation} elves per portal activation`,
+      { onClick: () => choosePath('fortify') }));
+    document.getElementById('sheetNote').textContent =
+      'A one-time choice. Picking a path applies it permanently and removes this option.';
+    themeSheet();
+  }
+  function choosePath(which) {
+    if (state.tacticianPath || !tacticianUnlocked()) return;
+    state.tacticianPath = which;          // effects are read live (guardCap / towerPointsTotal / activationYield), so they apply at once and survive a reload via the save
+    closeSheet(); renderHUD(); draw();
+  }
+  document.getElementById('tacticianBtn').onclick = () => { if (state.phase === 'day' && !state.combat && tacticianUnlocked()) openTacticianSheet(); };
+
   // VICTORY — survived night 30. Victory image fades in over 3s; song LOOPS; hold until Main Menu.
   function showVictory() {
     deleteSave();                                    // a win clears the save
@@ -3931,6 +3982,6 @@
   window.EL = { state, draw, renderHUD, openSheet, openTowerSheet, openGateSheet, openMarketSheet, openStatsSheet, openShrineSheet, buyBlessing, buyMarketBonus, shrineUnlocked, dropFlag, liftFlag, deployOut, outDeployValid, armRangerGuard, beginNight, endNight, CONFIG,
                 Music, showScreen, startIntro, runIntroSequence, skipIntro, goToMenu, newGame, freshGameState,
                 saveGame, loadGame, deleteSave, hasSave, serializeState, openSettingsSheet, showVictory, showDefeat,
-                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, guardCap, confirmPlacement, openStepper, renderStepper, cancelPlacement,
+                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, openTacticianSheet, choosePath, tacticianUnlocked, guardCap, confirmPlacement, openStepper, renderStepper, cancelPlacement,
                 _test: { wallSolidAt, resolveCollision, combatTick, solidStructures, towerToAttack, updateGates, aggroOnTower, placementValid, buyMarketBonus, mkt, towerAura, legionHpMult, legionDmgMult, assignRangerGuard, armRangerGuard, applyBleed } };  // tinker in console
 })();
