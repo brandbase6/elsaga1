@@ -335,6 +335,7 @@
     drawCombat();   // enemies, fighters, projectiles, night timer (no-op when not fighting)
     drawWallRoof();        // wall/gate roof overlay — OVER units pressed against the barrier
     drawForestCanopies();  // tree canopies — OVER enemies/elves (they get "lost in the forest")
+    drawEnvWalls();        // env wall + gates — TOP layer, ABOVE the forest AND the units (gate's transparent slit shows the action below)
     drawCaravan();  // day-only merchant — drawn ABOVE the canopy so the shop stays visible/tappable
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
     if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
@@ -541,19 +542,10 @@
   function drawWallAndGates() {
     const T = CONFIG.THEME, W = CONFIG.ZONES.wall;
 
-    // ENV ART path: stone wall PNG + a closed-gate PNG for each ALIVE gate (destroyed gate → no
-    // art, so the open lane shows through). HP bars still drawn in code on top.
-    if (ENV.ready('wall')) {
-      ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);
-      state.gates.forEach((gate, i) => {
-        if (gate.hp <= 0) return;
-        const gk = `gate${i + 1}`;                                   // gate1/2/3 = left/center/right
-        if (ENV.ready(gk)) ctx.drawImage(ENV.img(gk), 0, 0, VW, VH);
-      });
-      for (const gate of state.gates) if (gate.hp > 0)
-        hpBar(gate.x, W.y0 - 26, gate.w, 12, gate.hp / gate.maxHP, T.gateGood, T.gateLow);
-      return;
-    }
+    // ENV ART path: the wall + gates are drawn as the TOP layer instead (drawEnvWalls) — above the
+    // forest AND above the units — so the structure covers the fighting at the gate line. Nothing
+    // to draw here under the units.
+    if (ENV.ready('wall')) return;
 
     // Drop shadow cast NORTH onto the battlefield by the standing wall + gates (soft, fades up).
     // Drawn only over SOLID spans — a destroyed-gate gap shows no shadow (the lane is open there).
@@ -595,14 +587,9 @@
   function drawWallRoof() {
     const T = CONFIG.THEME, W = CONFIG.ZONES.wall, by = wallBarrierY(), h = by - W.y0;
     if (h <= 0) return;
+    if (ENV.ready('wall')) return;   // env art: the FULL wall is drawn on TOP (drawEnvWalls) — no roof strip needed
     ctx.save();
     ctx.beginPath(); ctx.rect(0, W.y0, VW, h); ctx.clip();          // confine to the roof strip
-    // ENV ART path: redraw the top strip of the wall + alive-gate PNGs OVER the units (slip-under).
-    if (ENV.ready('wall')) {
-      ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);
-      state.gates.forEach((gate, i) => { if (gate.hp > 0 && ENV.ready(`gate${i + 1}`)) ctx.drawImage(ENV.img(`gate${i + 1}`), 0, 0, VW, VH); });
-      ctx.restore(); return;
-    }
     let g = ctx.createLinearGradient(0, W.y0, 0, W.y1);
     g.addColorStop(0, T.wall); g.addColorStop(1, T.wallShadow);
     ctx.fillStyle = g;
@@ -618,6 +605,23 @@
       }
     }
     ctx.restore();
+  }
+
+  // ENV ART (v0.9): the wall + gates as the TOP draw layer — ABOVE the forest AND the units/monsters,
+  // so the structure covers the fighting at the gate line. The gate PNG's transparent center slit
+  // lets some of the action show through. A destroyed gate draws no art (its breach is fully open).
+  // HP bars on top. No-op unless the wall art is loaded (procedural wall handles the no-art case).
+  function drawEnvWalls() {
+    if (!ENV.ready('wall')) return;
+    const T = CONFIG.THEME, W = CONFIG.ZONES.wall;
+    ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);
+    state.gates.forEach((gate, i) => {
+      if (gate.hp <= 0) return;                                      // destroyed → no gate art (open breach)
+      const gk = `gate${i + 1}`;                                     // gate1/2/3 = left/center/right
+      if (ENV.ready(gk)) ctx.drawImage(ENV.img(gk), 0, 0, VW, VH);
+    });
+    for (const gate of state.gates) if (gate.hp > 0)
+      hpBar(gate.x, W.y0 - 26, gate.w, 12, gate.hp / gate.maxHP, T.gateGood, T.gateLow);
   }
 
   function drawPortals() {
