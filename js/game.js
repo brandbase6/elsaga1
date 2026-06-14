@@ -643,7 +643,8 @@
   function drawEnvWalls() {
     if (!ENV.ready('wall')) return;
     const T = CONFIG.THEME, W = CONFIG.ZONES.wall;
-    ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);
+    // Gates draw BEHIND the wall (the wall PNG's gate-slots are transparent, so the gate shows
+    // through while the open doors tuck behind the stone pillars). Open art by day, closed at night.
     const dayOpen = state.phase === 'day' && !state.combat;          // gates stand OPEN during the day, CLOSED at night
     state.gates.forEach((gate, i) => {
       if (gate.hp <= 0) return;                                      // destroyed → no gate art (open breach)
@@ -651,7 +652,8 @@
       if (!ENV.ready(gk)) gk = `gate${i + 1}`;                       // fall back to the closed art if the open one is missing
       if (ENV.ready(gk)) ctx.drawImage(ENV.img(gk), 0, 0, VW, VH);
     });
-    for (const gate of state.gates) if (gate.hp > 0)
+    ctx.drawImage(ENV.img('wall'), 0, 0, VW, VH);                   // wall ON TOP of the gates
+    for (const gate of state.gates) if (gate.hp > 0)               // HP bars on top of everything
       hpBar(gate.x, W.y0 - 26, gate.w, 12, gate.hp / gate.maxHP, T.gateGood, T.gateLow);
   }
 
