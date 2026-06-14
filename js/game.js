@@ -701,9 +701,10 @@
     for (let i = 0; i < pts.length - 1; i++) { const L = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) || 0.001; segLens.push(L); totalLen += L; }
     return { portalKey: portal.key, taskId: task.id, legionKey: portal.key, count, mode,
       path: pts, segLens, totalLen, columnLen, gap, clearDist: totalLen + columnLen + OFFSCREEN_M,
-      traveled: 0, arrived: 0, speed: CONFIG.TASK_TRAVEL_SPEED || 240 };
+      traveled: 0, arrived: 0, emitted: 0, speed: CONFIG.TASK_TRAVEL_SPEED || 240 };
   }
   function spawnLeavingWalker(portal, task, count) {
+    portal._outgoing = (portal._outgoing || 0) + count;   // still SHOWN at the portal until each elf emerges (mirror of _incoming)
     (state.dayWalkers || (state.dayWalkers = [])).push(makeWalker(portal, task, count, 'leaving'));
     ensureDayLoop();
   }
@@ -727,7 +728,21 @@
         }
         if (w.arrived >= w.count) W.splice(i, 1);          // whole column home
       } else {
-        if (w.traveled >= w.clearDist) W.splice(i, 1);     // leaving: whole column has marched off-screen
+        // leaving: reveal the column rank-by-rank as it EMERGES from the portal (along >= 0); the
+        // loose pool (formation + number) depletes in real time via _outgoing. Removed once the TAIL
+        // is fully off-screen.
+        let emitted = 0;
+        for (let k = 0; k < w.count; k++) if (w.traveled - Math.floor(k / 2) * w.gap >= 0) emitted++;
+        if (emitted !== w.emitted) {
+          const p = state.portals.find((q) => q.key === w.portalKey);
+          if (p) p._outgoing = Math.max(0, (p._outgoing || 0) - (emitted - w.emitted));   // these have now left the pool
+          w.emitted = emitted;
+        }
+        if (w.traveled >= w.clearDist) {
+          const p = state.portals.find((q) => q.key === w.portalKey);
+          if (p && w.emitted < w.count) p._outgoing = Math.max(0, (p._outgoing || 0) - (w.count - w.emitted));   // flush any remainder
+          W.splice(i, 1);
+        }
       }
     }
   }
@@ -739,6 +754,7 @@
       for (let k = 0; k < w.count; k++) {
         const along = w.traveled - Math.floor(k / 2) * w.gap;        // this elf's distance along the path
         if (w.mode === 'returning' && along >= w.totalLen) continue; // already home (now in the formation)
+        if (w.mode === 'leaving' && along < 0) continue;             // not yet emerged from the portal (still in the pool)
         const pa = pointAlong(w.path, w.segLens, along);
         const ox = -pa.dy * w.gap * 0.7, oy = pa.dx * w.gap * 0.7, side = (k % 2) ? 1 : -1;   // perp → two files w/ a small shoulder gap
         drawElfAt(pa.x + ox * side, pa.y + oy * side, w.legionKey, L);
@@ -794,7 +810,7 @@
       ctx.fillStyle = 'rgba(18,18,18,0.92)';
       ctx.beginPath(); ctx.arc(bx, by, 30, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = hexToRGBA(L.accent, 0.95); ctx.lineWidth = 3; ctx.stroke();
-      text(`${p.loose}`, bx, by, 40, '#fff');
+      text(`${shownLoose(p)}`, bx, by, 40, '#fff');   // ticks down/up in real time as elves leave/return
 
       drawNameChip(p.x, p.y + r + 30, L.name, 'PORTAL TOWER');
     }
@@ -806,8 +822,13 @@
        Dark    → circular clusters of 8
        Ranger  → one growing circular blob (phyllotaxis pack)
      Drawn behind the portal card so the nexus + label stay readable. */
+  // Loose count to SHOW (badge + formation): hide returners still walking BACK in (_incoming), and
+  // KEEP showing leavers that haven't EMERGED from the portal yet (_outgoing) — both drawn as columns
+  // by drawDayWalkers. So the pool fills/depletes in real time as elves arrive/leave. The committed
+  // p.loose stays correct for game logic + saves.
+  function shownLoose(p) { return p.loose - (p._incoming || 0) + (p._outgoing || 0); }
   function drawElfFormation(p) {
-    const n = p.loose - (p._incoming || 0);   // hide task elves still walking BACK in (drawn by drawDayWalkers)
+    const n = shownLoose(p);
     if (n <= 0) return;
     const L = p.legion;
     ({
@@ -2222,7 +2243,7 @@
   // END DAY → NIGHT: lock this day's assignments and send elves away (§14 step 7).
   function beginNight() {
     state.dayWalkers = [];                                  // v0.9: stop any in-flight task travel — night takes over
-    for (const p of state.portals) p._incoming = 0;
+    for (const p of state.portals) { p._incoming = 0; p._outgoing = 0; }
     for (const p of state.portals) {
       for (const a of p.assignments) {
         const nights = a.task.days - 1;            // 0 = back by dusk to defend tonight
