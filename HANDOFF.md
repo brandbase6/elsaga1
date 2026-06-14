@@ -2,7 +2,9 @@
 
 *A living handoff so any new session can pick up exactly where we left off. Read this top-to-bottom and you'll know what this is, how it's built, what's done, what's next, and how we work together.*
 
-**Last locked:** tag **`v0.7`** — the Phaser port milestone. The complete v0.6 game now runs inside a Phaser 3 shell, PLUS top-down character sprites, three new late-game enemies (War Caravan / Red Devil swarm / Boss Troll), and a QoL pass. The only remaining port phase is **Capacitor/iOS packaging** (Phase 5).
+**Last locked:** tag **`v0.8`** (2026-06-13) — a **balance overhaul + new legion abilities** layer on top of the v0.7 Phaser-port milestone. See **§8** for the full v0.8 change list. v0.8 was built on its own `v0.8` git branch (kept isolated so v0.7 stays a clean fallback); `v0.7` (`c39d4b1`) remains the prior locked snapshot and is fully restorable. The remaining *port* phase is still **Capacitor/iOS packaging** (Phase 5, see end).
+
+> **v0.7 (prior milestone):** the complete v0.6 game running inside a Phaser 3 shell, PLUS top-down character sprites, three late-game enemies (War Caravan / Red Devil swarm / Boss Troll), and a QoL pass.
 
 ---
 
@@ -100,7 +102,46 @@ All in `CONFIG.COMBAT.enemies`; stats are multiples of troll/grunt so the per-ni
 ## 7. AUDIO & SAVE
 
 - Music routes through Phaser's sound manager (`window.ELShell.audio`, installed in `main.js`; `game.js`'s `Music` delegates via `Music.useBackend()`, HTML5-Audio fallback for a gap-free handoff). **`audio:{disableWebAudio:true}`** in the Phaser config — Web Audio's `decodeAudioData` choked on some mp3s + the dev-server's 206 responses; HTML5 Audio loads all 6 AND still does the iOS touch-to-unlock.
-- Save = v0.6 format, untouched.
+- Save format: still the v0.6 base, now with **two v0.8 fields** added (`timeGiftDay`, `tacticianPath`). Old saves load fine (missing fields → defaults). `SAVE_VERSION` unchanged.
+
+---
+
+## 8. v0.8 — BALANCE OVERHAUL + NEW ABILITIES (locked `v0.8`, 2026-06-13)
+
+All on the `v0.8` branch (12 commits). Built as an isolated balance layer so v0.7 stays a clean fallback. Almost everything is in `js/config.js`; the new abilities + UI touch `js/game.js` (and the Tactician button touches `index.html` / `css/styles.css`). Every number below is the locked v0.8 value.
+
+### Enemy difficulty
+- **Unified night-scaling curve.** HP and damage now scale on ONE identical curve (was HP cranked to 400× while dmg topped 50×). `COMBAT.scaling.hpCurve == dmgCurve ==` `[{day:3,mult:2},{day:20,mult:40},{day:30,mult:75}]` — 2× at the first fight (day 3), smooth climb to 75× at day 30 with a gentle acceleration over the final ~10 days. Kept as two identical arrays so they can diverge again later.
+- **Enemy base HP ×2** of the v0.7 originals (grunt 150→**300**, troll 700→**1400**, bosstroll 35000→**70000**, caravan 3500→**7000**, devil 75→**150**). (Briefly tried ×3, dialed back to ×2.) Uniform multiply → all enemy-to-enemy proportions intact (boss 50× / caravan 5× troll HP, devil 0.5× grunt, troll dmg = grunt dmg). The base-stat table is the source of those proportions; only base HP + the curves changed.
+
+### Player power
+- **Legion-level scaling 0.5% → 1% per level**, for BOTH HP and damage (`COMBAT.levelDmgPerLevel` / `levelHpPerLevel` = `0.01`). Applies to each legion's elves + towers + **portal nexus** (HP). **Gates scale with the RANGER legion's level at the same +1%/lvl** (gateHpMult/gateDmgMult read these same constants).
+- **Portal recurve** (`PORTAL.elvesPerLevel` / `upgradeCost`): L1–L4 unchanged, **L5 70→75**, then a smooth **+15/level ramp L6→L10 ending at 150** (was 95/120/150/200/300). Costs re-scaled so cost-per-added-elf climbs steadily into 100k @ L10. Reachable max (L8) now **120** elves/activation (was 150).
+- **Portal levels 9 & 10 DISABLED** via `PORTAL.maxPortalLevel: 8` (the L9/L10 array data is kept intact — set this back to 10 to restore). Enforced in the upgrade gate + the Market free-portal-level bonus.
+- **Tower-point budget 150 → 90** (`RULES.towerPointsTotal`); **Dark Teleport tower cost 2 → 2.5** points (High 3 / Soldier 1.5 unchanged).
+- **Guard caps cut:** soldier 40→**25**, high 25→**15** (`GUARD_CAP`); dark 20 / Ranger-Guard 10 unchanged.
+- **Archer tower:** build cost **8 → 4 elves** (`TASKS.soldier buildG`); aura **188 → 207** (+10%) — the unified radius, so attack range + drawn ring + soldier aggro/leash all grow together.
+
+### Market & Shrine
+- **Market track reworked** (kill costs unchanged): the two "+1 portal level" bonuses are gone; Lv2 = **+25% HP**, Lv4 = **+25% dmg**, Lv5 = **+25% HP**, Lv7 = **+50% dmg & +50% HP** (Lv1/3/6/8 unchanged dmg/spd). Full-track total now **+100% dmg / +100% HP / +50% atk speed** (was +100 dmg / +50 spd / +2 portal levels). Market HP also grows the portal nexus.
+- **Shrine per-use 1% → 0.5%** (`SHRINE.per = 0.005`) for dmg/HP/atk-speed. Menu + buy banner format fractional percents (a plain `Math.round` would have shown "+0%"). Whole shared pool (400) on one legion now tops out at **+200%** (was +400%).
+
+### Time Blessing
+- **Now ONE-USE:** the day you first switch it ON is its last day; from the next day the button **and** effect are gone (`state.timeGiftDay`, `timeBlessingConsumed()`). Persisted in the save. Sheet text spells out the one-use rule.
+- **Unlocks earlier:** available as soon as the **Shrine** is (all LIVING legions ≥ `levelMilestone` 300), instead of all at 1000.
+
+### NEW ability — Soldier "Open Wounds" bleed
+Every **Soldier-elf hit and Archer-tower shot** applies a stacking bleed: **+40% of the hit's damage per second for 4s** (`COMBAT.bleed = { pctPerSec: 0.40, durationSec: 4 }`). Tuned to rival the High Lightning crit (33% × 5× = +165% avg). Scales with all the elf's/tower's dmg buffs (it's a % of the actual hit). Red drip tell on bleeding enemies (`e.bleeds` array, summed each tick in combatTick).
+
+### NEW ability — Dark "Doom Mark" curse
+Each **Dark elf**, on a ~10s personal cooldown, brands the nearest enemy; after a **3s fuse** it **detonates a big AoE (radius 220)** on enemies. Damage = **1/10 the OUT-portal blast**: `outExplodeBase × 0.1 × legionDmgMult(elf level,'dark') × (1 + elf guardDmg)` — legion level + Market + Shrine + guard bonus all fold in (verified = exactly OUT/10). One live mark per enemy; a marked enemy killed before the fuse still booms (detonation runs before the cull so kills count). Visuals: a light-purple dot above a marked enemy's head + an **expanding** light-purple ring on detonation (new `expand` flash type). Config: `COMBAT.doomMark = { recastSec:10, fuseSec:3, radius:220, dmgFrac:0.1 }`.
+
+### NEW system — Master Elf Tactician Path
+A one-time endgame fork. A **brown circular button (golden-yellow stroke + golden compass glyph)** appears below the Time Blessing button (space above the 🌙) once **every LIVING legion is BOTH maxed (Lv 1000) AND at max portal level**. Opens the "Master Elf Tactician Path" menu — pick ONE (permanent; the button then vanishes):
+- **Advance Path** — **+15 Tower Points**; **150** elves per portal activation.
+- **Fortify Path** — **+5 guard slots per tower** (high/soldier/dark — **NOT** Ranger Guard); **200** elves per portal activation.
+
+Tunables in `CONFIG.TACTICIAN`. The choice is stored in `state.tacticianPath` and read LIVE by `guardCap()` / `towerPointsTotal()` / `activationYield()` (no CONFIG mutation), so it applies instantly and survives a reload via the save. Button: `#tacticianBtn` (index.html), styled in styles.css; logic + menu in game.js (`tacticianUnlocked` / `openTacticianSheet` / `choosePath`).
 
 ---
 
@@ -108,6 +149,7 @@ All in `CONFIG.COMBAT.enemies`; stats are multiples of troll/grunt so the per-ni
 
 | Version | Git tag | What it is |
 |---|---|---|
+| **v0.8** | `v0.8` | **Balance overhaul + new legion abilities** (built on the `v0.8` branch). Unified enemy HP/dmg night-scaling (one 2×→75× curve), enemy base HP ×2, legion-level scaling **+1%/lvl** for HP & dmg (elves/towers/portal nexus; gates scale with Ranger level), portal recurve (max **150**/activation, L9–L10 disabled), tower-point budget **150→90** (Dark tower 2→2.5 pts), guard caps cut (soldier 40→25, high 25→15), Market reworked (now grants **+HP**, no free portal levels; full track +100% dmg/+100% HP/+50% spd), Shrine per-use **1%→0.5%**, **one-use** Time Blessing unlocking at Shrine threshold (300), cheaper+bigger Archer towers. **NEW abilities:** Soldier "Open Wounds" bleed, Dark "Doom Mark" curse, and the "Master Elf Tactician Path" endgame fork. Full detail in **§8**. |
 | **v0.7** | `v0.7` | **Phaser port milestone.** Full v0.6 game running in a Phaser 3 shell (no-build), + top-down character sprites (day & combat, rotate-to-face, idle/attack), + 3 new late-game enemies (War Caravan, Red Devil swarm, Boss Troll, explosion FX, night 20–30 schedule), + QoL (auto-close menus, Ranger Guard slider, flush tower placement, Shrine/Market tap+menu fixes, top-down Market tent). iOS-friendly audio + v0.6 save format. *Remaining: Phase 5 Capacitor/iOS.* |
 
 *(v0.1–v0.6 are the vanilla game, tagged in the sibling repo `../elf-legions/`.)*
