@@ -514,14 +514,10 @@
   /* Assigned elves gather around the tower inside its AoE, in the legion's
      signature shape (mirrors the loose-elf formations around portals). */
   function drawTowerAssigned(t) {
-    const n = t.assigned || 0;
-    if (n <= 0) return;
+    ensureTowerGuards(t);
+    if (!t.guards.length) return;
     const L = CONFIG.LEGIONS[t.legionKey];
-    const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1;
-    const gap = dayElfGap();
-    // surround the (scaled) diamond as a size-aware cluster, matching the combat layout
-    const pos = clusterPositions(t.x, t.y, n, gap, 34 * TS + gap * 0.5);
-    for (let i = 0; i < n; i++) drawElfAt(pos[i].x, pos[i].y, t.legionKey, L);
+    for (const e of t.guards) drawElfAt(e.x, e.y, t.legionKey, L);   // persistent guard-ring entities (walk in from the center)
   }
 
   /* Ghost preview during placement: green = valid spot, red = invalid. */
@@ -846,9 +842,9 @@
       const home = p.elves.filter((e) => !e.exiting), slots = formationSlots(p, home.length);
       home.forEach((e, i) => { const s = slots[i] || { x: p.x, y: p.y }; e.tx = s.x; e.ty = s.y; });
       for (const e of p.elves) {
-        if (e.exiting && e.path) {   // TOWER-bound: follow the gate-routed polyline, then vanish (or run onArrive) at the end
-          e.traveled = (e.traveled || 0) + SP * dt;
-          if (e.traveled >= e.totalLen) { if (e.onArrive) e.onArrive(); e._gone = true; }
+        if (e.exiting && e.path) {   // TOWER-bound: follow the gate-routed polyline, then vanish inside at the end
+          e.traveled = (e.traveled || 0) + SP * dt;                                                       // (guard-assign elves' arrival is read via guardsIncoming → a guard emerges)
+          if (e.traveled >= e.totalLen) e._gone = true;
           else { const pa = pointAlong(e.path, e.segLens, e.traveled); e.x = pa.x; e.y = pa.y; }
           continue;
         }
@@ -858,12 +854,38 @@
       }
       p.elves = p.elves.filter((e) => !e._gone);
     }
+    // ── tower GUARD RINGS — same reconcile; a guard emerges from the tower center as each loose elf lands ──
+    for (const t of state.towers) {
+      if (t.building || t.hp <= 0) continue;
+      if (!(t.assigned || 0) && !(t.guards && t.guards.length)) continue;
+      ensureTowerGuards(t);
+      const desired = Math.max(0, (t.assigned || 0) - guardsIncoming(t.id));
+      const live = t.guards.filter((e) => !e.exiting);
+      if (live.length > desired) { live.sort((a, b) => dist(a.x, a.y, t.x, t.y) - dist(b.x, b.y, t.x, t.y)); for (let i = 0; i < live.length - desired; i++) live[i].exiting = true; }
+      else for (let i = 0; i < desired - live.length; i++) t.guards.push({ x: t.x, y: t.y, exiting: false });
+      const ghome = t.guards.filter((e) => !e.exiting), gslots = towerGuardSlots(t, ghome.length);
+      ghome.forEach((e, i) => { const s = gslots[i] || { x: t.x, y: t.y }; e.tx = s.x; e.ty = s.y; });
+      for (const e of t.guards) {
+        const tx = e.exiting ? t.x : e.tx, ty = e.exiting ? t.y : e.ty;
+        const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy), step = SP * dt;
+        if (d <= step) { e.x = tx; e.y = ty; if (e.exiting) e._gone = true; } else { e.x += (dx / d) * step; e.y += (dy / d) * step; }
+      }
+      t.guards = t.guards.filter((e) => !e._gone);
+    }
   }
   function formationsMoving() {   // keep the day loop alive while anything is still settling / reconciling
     for (const p of state.portals) {
       if (!p.elves) return true;
       if (p.elves.filter((e) => !e.exiting).length !== Math.max(0, p.loose - incomingTo(p.key))) return true;   // pending reconcile
       for (const e of p.elves) { if (e.exiting) return true; if (Math.abs(e.x - (e.tx ?? e.x)) > 0.5 || Math.abs(e.y - (e.ty ?? e.y)) > 0.5) return true; }
+    }
+    for (const t of state.towers) {
+      if (t.building || t.hp <= 0) continue;
+      if ((t.assigned || 0) && !t.guards) return true;
+      if (t.guards) {
+        if (t.guards.filter((e) => !e.exiting).length !== Math.max(0, (t.assigned || 0) - guardsIncoming(t.id))) return true;
+        for (const e of t.guards) { if (e.exiting) return true; if (Math.abs(e.x - (e.tx ?? e.x)) > 0.5 || Math.abs(e.y - (e.ty ?? e.y)) > 0.5) return true; }
+      }
     }
     return false;
   }
@@ -885,7 +907,7 @@
   // wherever it stands) to the tower center, then vanishes — or runs `onArrive` (guard-assign uses it
   // to spawn the guard ring). The caller already debited the committed loose; tagging these as
   // path-exiters keeps the formation reconcile from also sending them to the portal center.
-  function sendLooseToTower(portal, count, tower, onArrive) {
+  function sendLooseToTower(portal, count, tower, guardTowerId) {
     ensureElves(portal);
     const cand = portal.elves.filter((e) => !e.exiting).sort((a, b) => dist(a.x, a.y, portal.x, portal.y) - dist(b.x, b.y, portal.x, portal.y));
     const tail = towerPathTail(tower), n = Math.min(count, cand.length);
@@ -893,10 +915,31 @@
       const e = cand[i], path = [{ x: e.x, y: e.y }, ...tail], segLens = [];
       let totalLen = 0;
       for (let j = 0; j < path.length - 1; j++) { const L = Math.hypot(path[j + 1].x - path[j].x, path[j + 1].y - path[j].y) || 0.001; segLens.push(L); totalLen += L; }
-      e.exiting = true; e.path = path; e.segLens = segLens; e.totalLen = totalLen; e.traveled = 0; e.onArrive = onArrive || null;
+      e.exiting = true; e.path = path; e.segLens = segLens; e.totalLen = totalLen; e.traveled = 0;
+      e.guardTower = guardTowerId || null;   // set for guard-assign → a guard ring entity emerges as this one lands
     }
     ensureDayLoop();
   }
+
+  // ─── TOWER GUARD-RING ENTITIES (v0.9) ─────────────────────────────────────────────────────────
+  // The assigned-guard ring around a tower is now persistent entities too (mirror of the portal
+  // pools). A guard only emerges (from the tower center, walking out to a ring slot) as its loose
+  // elf arrives — guardsIncoming() holds the not-yet-arrived ones out of the ring's target.
+  function guardsIncoming(towerId) {
+    let n = 0;
+    for (const p of state.portals) if (p.elves) for (const e of p.elves) if (e.exiting && e.guardTower === towerId) n++;
+    return n;
+  }
+  function towerGuardSlots(t, n) {
+    const TS = (window.ELSpriteCfg && window.ELSpriteCfg.towerScale) || 1, gap = dayElfGap();
+    return clusterPositions(t.x, t.y, n, gap, 34 * TS + gap * 0.5);
+  }
+  function snapTowerGuards(t) {
+    const n = t.assigned || 0, slots = towerGuardSlots(t, n);
+    t.guards = [];
+    for (let i = 0; i < n; i++) { const s = slots[i] || { x: t.x, y: t.y }; t.guards.push({ x: s.x, y: s.y, tx: s.x, ty: s.y, exiting: false }); }
+  }
+  function ensureTowerGuards(t) { if (!t.guards) snapTowerGuards(t); }
 
   // spacing between idle elf figures — scales with the sprite size (falls back to ~20 for
   // the small procedural figures when no sprite is loaded). Mirrors the combat elfSpacing.
@@ -2193,7 +2236,8 @@
         const take = Math.min(n, pp.loose);
         pp.loose -= take;
         tower[field] += take;
-        if (field === 'garrison') sendLooseToTower(pp, take, tower);   // v0.9: walk (gate-routed) to the tower and vanish inside
+        if (field === 'garrison') sendLooseToTower(pp, take, tower);                  // v0.9: walk (gate-routed) to the tower and vanish inside
+        else if (field === 'assigned') sendLooseToTower(pp, take, tower, tower.id);   // v0.9: walk in, then emerge as the guard ring (joins existing guards)
         renderHUD();
         // QoL: close the tower menu when told to (tower filled) OR when the loose pool is now
         // empty (nothing left to send) — saves the extra click.
@@ -2279,7 +2323,8 @@
   // END DAY → NIGHT: lock this day's assignments and send elves away (§14 step 7).
   function beginNight() {
     state.dayWalkers = [];                                  // v0.9: stop any in-flight task travel — night takes over
-    for (const p of state.portals) snapFormation(p);        // settle the loose formation (finalize any in-flight day animation)
+    for (const p of state.portals) snapFormation(p);
+    for (const t of state.towers) if (!t.building && t.hp > 0) snapTowerGuards(t);        // settle the loose formation (finalize any in-flight day animation)
     for (const p of state.portals) {
       for (const a of p.assignments) {
         const nights = a.task.days - 1;            // 0 = back by dusk to defend tonight
@@ -2419,6 +2464,7 @@
     // v0.9: settle each portal's loose formation to its base (loose − those still marching home);
     // the returning columns then animate their elves in, emerging from the center to their slots.
     for (const p of state.portals) snapFormation(p);
+    for (const t of state.towers) if (!t.building && t.hp > 0) snapTowerGuards(t);
 
     // Sweep orphaned scaffolds: a still-"building" tower whose build assignment no longer
     // exists (e.g. an old cancelled build from before the cancel-also-removes-tower fix)
@@ -3998,7 +4044,7 @@
       v: SAVE_VERSION, day: state.day, portalUsedToday: state.portalUsedToday, timeBlessing: state.timeBlessing, timeGiftDay: state.timeGiftDay, tacticianPath: state.tacticianPath,
       resources: { ...state.resources }, kills: state.kills, marketLevel: state.marketLevel,
       gates: state.gates.map((g) => ({ x: g.x, y: g.y, hp: g.hp, maxHP: g.maxHP, w: g.w })),
-      towers: state.towers.filter((t) => !t.building).map((t) => ({ ...t, out: null })),  // built towers only
+      towers: state.towers.filter((t) => !t.building).map((t) => ({ ...t, out: null, guards: undefined })),  // built towers only (guards = cosmetic entities, not saved)
       portals: state.portals.map((p) => ({
         key: p.key, hp: p.hp, maxHP: p.maxHP, baseMaxHP: p.baseMaxHP, dead: p.dead,
         portalLevel: p.portalLevel, legionLevel: p.legionLevel, loose: p.loose,
