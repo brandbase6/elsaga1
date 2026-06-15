@@ -340,8 +340,14 @@
     const T = CONFIG.THEME, Z = CONFIG.ZONES;
     ctx.clearRect(0, 0, VW, VH);
 
-    // Battlefield (green) — env art if loaded, else the procedural gradient
-    let g;
+    // Town base floor FIRST (bottommost): gold fallback, then the pebble town floor over it — so
+    // the grass/field below is drawn OVER the pebble and always wins any overlap (Brandon's call).
+    let g = ctx.createLinearGradient(0, Z.base.y0, 0, Z.base.y1);
+    g.addColorStop(0, T.baseTop); g.addColorStop(1, T.baseBot);
+    ctx.fillStyle = g; ctx.fillRect(0, Z.base.y0, VW, Z.base.y1 - Z.base.y0);
+    if (ENV.ready('pebblefloor')) ctx.drawImage(ENV.img('pebblefloor'), 0, 0, VW, VH);
+
+    // Battlefield (green) — env art if loaded, else the procedural gradient — drawn OVER the pebble floor
     if (ENV.ready('field')) {
       ctx.drawImage(ENV.img('field'), 0, 0, VW, VH);
     } else {
@@ -349,12 +355,6 @@
       g.addColorStop(0, T.battlefieldTop); g.addColorStop(1, T.battlefieldBot);
       ctx.fillStyle = g; ctx.fillRect(0, Z.battlefield.y0, VW, Z.battlefield.y1);
     }
-
-    // Town base (gold)
-    g = ctx.createLinearGradient(0, Z.base.y0, 0, Z.base.y1);
-    g.addColorStop(0, T.baseTop); g.addColorStop(1, T.baseBot);
-    ctx.fillStyle = g; ctx.fillRect(0, Z.base.y0, VW, Z.base.y1 - Z.base.y0);
-    if (ENV.ready('pebblefloor')) ctx.drawImage(ENV.img('pebblefloor'), 0, 0, VW, VH);   // env town floor — over the gold base, UNDER the houses/units
     drawTown();           // god's-eye city rooftops along the base edges (decor, under units)
 
     drawLanes();
