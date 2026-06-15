@@ -384,6 +384,7 @@ const CONFIG = {
     ironmkt: [684, 2030],                                            // Dark — Iron Market → bottom, center-right
   },
   TASK_TRAVEL_SPEED: 240,   // px/sec the task columns march (≈ the Soldiers' pace). Higher = brisker.
+  FORMATION_SPEED: 360,     // px/sec loose elves walk between formation slot and the portal center (snappier than the march).
 
   /* Colors / theme */
   THEME: {

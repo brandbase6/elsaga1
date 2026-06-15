@@ -371,6 +371,7 @@
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
     if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
     // counter on TOP of it (and the trees). (Day counter + resources are the HTML UI overlay.)
+    if (state.phase === 'day' && !state.combat) ensureDayLoop();   // kick the day animation loop if elves need to walk
   }
 
   /* The Market — a TOP-DOWN striped tent/pavilion roof, drawn ONLY during the day (it leaves at
@@ -659,11 +660,12 @@
       hpBar(gate.x, W.y0 - 26, gate.w, 12, gate.hp / gate.maxHP, T.gateGood, T.gateLow);
   }
 
-  /* DAY TASK TRAVEL (v0.9) — when elves are assigned to a LEVEL task they walk off the map toward
-     that task's edge (50% speed, as a blob); 1- & 2-night tasks walk BACK in at dawn. Cosmetic only:
-     loose counts are committed in the game logic (so saves stay correct) — these walkers just animate
-     the bodies (returners are hidden from the portal formation via p._incoming until they arrive). A
-     tiny day-only rAF loop runs ONLY while walkers exist. */
+  /* DAY TASK TRAVEL (v0.9) — when elves are assigned to a LEVEL task they march off the map toward
+     that task's edge (as a two-file column); 1- & 2-night tasks march BACK in at dawn. Cosmetic only:
+     loose counts are committed in the game logic (so saves stay correct). The off-map COLUMN and the
+     persistent FORMATION ENTITIES hand off at the portal center (incomingTo() couples the two: a
+     returner only emerges into the formation as its column reaches home). A tiny day-only rAF loop
+     runs while any column travels OR any formation elf is still walking to its slot. */
   let dayRaf = null, dayLast = null;
   // Exact off-map target POINT each level task's elves walk straight to / return from (CONFIG.TASK_EXIT).
   function taskExitPoint(task) {
@@ -704,12 +706,10 @@
       traveled: 0, arrived: 0, emitted: 0, speed: CONFIG.TASK_TRAVEL_SPEED || 240 };
   }
   function spawnLeavingWalker(portal, task, count) {
-    portal._outgoing = (portal._outgoing || 0) + count;   // still SHOWN at the portal until each elf emerges (mirror of _incoming)
     (state.dayWalkers || (state.dayWalkers = [])).push(makeWalker(portal, task, count, 'leaving'));
-    ensureDayLoop();
+    ensureDayLoop();   // the closest loose elves walk INTO the center (formation reconcile); this is the column OUT
   }
   function spawnReturningWalker(portal, task, count) {
-    portal._incoming = (portal._incoming || 0) + count;   // hidden from the formation until each elf reaches home
     (state.dayWalkers || (state.dayWalkers = [])).push(makeWalker(portal, task, count, 'returning'));
     // the day loop is kicked off by endNight once the phase flips to 'day'
   }
@@ -719,30 +719,14 @@
       const w = W[i];
       w.traveled += w.speed * dt;
       if (w.mode === 'returning') {
-        let arrived = 0;                                   // elves whose along-path distance has reached the portal
+        // count how many have reached the portal center — incomingTo() reads w.arrived so the formation
+        // spawns a home entity (emerging from the center) for each one as it lands, walking to its slot.
+        let arrived = 0;
         for (let k = 0; k < w.count; k++) if (w.traveled - Math.floor(k / 2) * w.gap >= w.totalLen) arrived++;
-        if (arrived !== w.arrived) {
-          const p = state.portals.find((q) => q.key === w.portalKey);
-          if (p) p._incoming = Math.max(0, (p._incoming || 0) - (arrived - w.arrived));   // reveal them in the formation as they land
-          w.arrived = arrived;
-        }
+        w.arrived = arrived;
         if (w.arrived >= w.count) W.splice(i, 1);          // whole column home
       } else {
-        // leaving: reveal the column rank-by-rank as it EMERGES from the portal (along >= 0); the
-        // loose pool (formation + number) depletes in real time via _outgoing. Removed once the TAIL
-        // is fully off-screen.
-        let emitted = 0;
-        for (let k = 0; k < w.count; k++) if (w.traveled - Math.floor(k / 2) * w.gap >= 0) emitted++;
-        if (emitted !== w.emitted) {
-          const p = state.portals.find((q) => q.key === w.portalKey);
-          if (p) p._outgoing = Math.max(0, (p._outgoing || 0) - (emitted - w.emitted));   // these have now left the pool
-          w.emitted = emitted;
-        }
-        if (w.traveled >= w.clearDist) {
-          const p = state.portals.find((q) => q.key === w.portalKey);
-          if (p && w.emitted < w.count) p._outgoing = Math.max(0, (p._outgoing || 0) - (w.count - w.emitted));   // flush any remainder
-          W.splice(i, 1);
-        }
+        if (w.traveled >= w.clearDist) W.splice(i, 1);     // leaving: whole column has marched off-screen
       }
     }
   }
@@ -761,16 +745,17 @@
       }
     }
   }
+  function dayBusy() { return (state.dayWalkers && state.dayWalkers.length) || formationsMoving(); }
   function dayLoopStep(ts) {
     const now = ts || performance.now();
     if (dayLast == null) dayLast = now;
     const dt = Math.min((now - dayLast) / 1000, 0.05); dayLast = now;
-    updateDayWalkers(dt); draw();
-    if (state.phase === 'day' && state.dayWalkers && state.dayWalkers.length) dayRaf = requestAnimationFrame(dayLoopStep);
+    updateDayWalkers(dt); updateFormations(dt); draw();
+    if (state.phase === 'day' && !state.combat && dayBusy()) dayRaf = requestAnimationFrame(dayLoopStep);
     else { dayRaf = null; dayLast = null; }
   }
   function ensureDayLoop() {
-    if (!dayRaf && state.phase === 'day' && state.dayWalkers && state.dayWalkers.length) { dayLast = null; dayRaf = requestAnimationFrame(dayLoopStep); }
+    if (!dayRaf && state.phase === 'day' && !state.combat && dayBusy()) { dayLast = null; dayRaf = requestAnimationFrame(dayLoopStep); }
   }
 
   function drawPortals() {
@@ -822,93 +807,110 @@
        Dark    → circular clusters of 8
        Ranger  → one growing circular blob (phyllotaxis pack)
      Drawn behind the portal card so the nexus + label stay readable. */
-  // Loose count to SHOW (badge + formation): hide returners still walking BACK in (_incoming), and
-  // KEEP showing leavers that haven't EMERGED from the portal yet (_outgoing) — both drawn as columns
-  // by drawDayWalkers. So the pool fills/depletes in real time as elves arrive/leave. The committed
-  // p.loose stays correct for game logic + saves.
-  function shownLoose(p) { return p.loose - (p._incoming || 0) + (p._outgoing || 0); }
+  // ─── PERSISTENT LOOSE-ELF ENTITIES (v0.9) ────────────────────────────────────────────────────
+  // Loose elves are now REAL little dudes: each is a persistent {x,y} that WALKS to its formation
+  // slot instead of popping. Per frame the COUNT reconciles toward (committed loose − elves still
+  // marching home): when there are extras, the ones CLOSEST to center go "inside" (walk to the portal
+  // center, vanish); when short, newcomers spawn AT the center and walk OUT to open slots (activation
+  // / returners). Survivors shuffle to fill. The committed p.loose stays the game-logic truth.
+  function shownLoose(p) { return p.elves ? p.elves.length : p.loose; }   // VISIBLE count → drives the badge
+  // Elves of THIS portal still walking home in a return column (not yet arrived) — held OUT of the
+  // formation target so they only emerge from the center as the column reaches it.
+  function incomingTo(key) {
+    let n = 0;
+    for (const w of (state.dayWalkers || [])) if (w.mode === 'returning' && w.portalKey === key) n += (w.count - (w.arrived || 0));
+    return n;
+  }
+  function formationSlots(p, n) {
+    return ({ high: slotsEncircle, soldier: slotsRows, dark: slotsClusters, ranger: slotsBlob }[p.key] || slotsEncircle)(p, n);
+  }
+  // Build a SETTLED formation from scratch (no walk-in) — used on load and at each dawn/dusk so combat
+  // losses & multi-day state start clean; returns then animate in via their columns.
+  function snapFormation(p) {
+    const target = Math.max(0, p.loose - incomingTo(p.key)), slots = formationSlots(p, target);
+    p.elves = [];
+    for (let i = 0; i < target; i++) { const s = slots[i] || { x: p.x, y: p.y }; p.elves.push({ x: s.x, y: s.y, tx: s.x, ty: s.y, exiting: false }); }
+  }
+  function ensureElves(p) { if (!p.elves) snapFormation(p); }
+  function updateFormations(dt) {
+    if (state.phase !== 'day' || state.combat) return;
+    const SP = CONFIG.FORMATION_SPEED || 360;   // slot↔door hop — a bit snappier than the off-map march
+    for (const p of state.portals) {
+      ensureElves(p);
+      const desired = Math.max(0, p.loose - incomingTo(p.key));
+      const live = p.elves.filter((e) => !e.exiting);
+      if (live.length > desired) {
+        live.sort((a, b) => dist(a.x, a.y, p.x, p.y) - dist(b.x, b.y, p.x, p.y));   // CLOSEST-to-center go inside
+        for (let i = 0; i < live.length - desired; i++) live[i].exiting = true;
+      } else for (let i = 0; i < desired - live.length; i++) p.elves.push({ x: p.x, y: p.y, exiting: false });   // newcomer emerges from center
+      const home = p.elves.filter((e) => !e.exiting), slots = formationSlots(p, home.length);
+      home.forEach((e, i) => { const s = slots[i] || { x: p.x, y: p.y }; e.tx = s.x; e.ty = s.y; });
+      for (const e of p.elves) {
+        const tx = e.exiting ? p.x : e.tx, ty = e.exiting ? p.y : e.ty;
+        const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy), step = SP * dt;
+        if (d <= step) { e.x = tx; e.y = ty; if (e.exiting) e._gone = true; } else { e.x += (dx / d) * step; e.y += (dy / d) * step; }
+      }
+      p.elves = p.elves.filter((e) => !e._gone);
+    }
+  }
+  function formationsMoving() {   // keep the day loop alive while anything is still settling / reconciling
+    for (const p of state.portals) {
+      if (!p.elves) return true;
+      if (p.elves.filter((e) => !e.exiting).length !== Math.max(0, p.loose - incomingTo(p.key))) return true;   // pending reconcile
+      for (const e of p.elves) { if (e.exiting) return true; if (Math.abs(e.x - (e.tx ?? e.x)) > 0.5 || Math.abs(e.y - (e.ty ?? e.y)) > 0.5) return true; }
+    }
+    return false;
+  }
   function drawElfFormation(p) {
-    const n = shownLoose(p);
-    if (n <= 0) return;
+    ensureElves(p);
     const L = p.legion;
-    ({
-      high:    formationEncircle,
-      soldier: formationRows,
-      dark:    formationClusters,
-      ranger:  formationBlob,
-    }[p.key] || formationEncircle)(p, n, L);
+    for (const e of p.elves) drawElfAt(e.x, e.y, p.key, L);
   }
 
   // spacing between idle elf figures — scales with the sprite size (falls back to ~20 for
   // the small procedural figures when no sprite is loaded). Mirrors the combat elfSpacing.
   function dayElfGap() { return (window.ELSprites && ELSprites.ready('high')) ? elfSpacing() : 20; }
 
-  // HIGH — concentric rings centered on the tower, evenly distributed.
-  function formationEncircle(p, n, L) {
-    const gap = dayElfGap();
-    const r0 = CONFIG.PORTAL.radius + gap * 0.7;
+  // HIGH — concentric rings centered on the tower → slot positions.
+  function slotsEncircle(p, n) {
+    const gap = dayElfGap(), r0 = CONFIG.PORTAL.radius + gap * 0.7, out = [];
     let placed = 0, ring = 0;
-    while (placed < n) {
-      const radius = r0 + ring * gap;
-      const cap = Math.max(6, Math.floor((2 * Math.PI * radius) / gap));
-      const here = Math.min(cap, n - placed);
-      for (let i = 0; i < here; i++) {
-        const a = (2 * Math.PI * i) / here - Math.PI / 2 + ring * 0.4; // stagger rings
-        drawElfAt(p.x + Math.cos(a) * radius, p.y + Math.sin(a) * radius, p.key, L);
-      }
+    while (placed < n && ring <= 24) {
+      const radius = r0 + ring * gap, cap = Math.max(6, Math.floor((2 * Math.PI * radius) / gap)), here = Math.min(cap, n - placed);
+      for (let i = 0; i < here; i++) { const a = (2 * Math.PI * i) / here - Math.PI / 2 + ring * 0.4; out.push({ x: p.x + Math.cos(a) * radius, y: p.y + Math.sin(a) * radius }); }
       placed += here; ring++;
-      if (ring > 20) break;
     }
+    return out;
   }
-
-  // SOLDIER — straight rows NORTH of the tower (ranks fill left→right, then stack UP toward
-  // the wall). They read as front-line guards facing the gates, and don't crowd the Ranger
-  // blob to the south.
-  function formationRows(p, n, L) {
-    const gap = dayElfGap();
-    const perRow = 6;
-    const startY = p.y - CONFIG.PORTAL.radius - gap * 0.7;
+  // SOLDIER — straight rows NORTH of the tower (ranks fill left→right, then stack UP toward the wall).
+  function slotsRows(p, n) {
+    const gap = dayElfGap(), perRow = 6, startY = p.y - CONFIG.PORTAL.radius - gap * 0.7, out = [];
     for (let i = 0; i < n; i++) {
-      const row = Math.floor(i / perRow);
-      const inRow = Math.min(perRow, n - row * perRow);
-      const col = i % perRow;
-      const x = p.x + (col - (inRow - 1) / 2) * gap;
+      const row = Math.floor(i / perRow), inRow = Math.min(perRow, n - row * perRow), col = i % perRow;
       const y = startY - row * gap;
       if (y < CONFIG.ZONES.wall.y0) break;   // don't spill past the wall into the battlefield
-      drawElfAt(x, y, p.key, L);
+      out.push({ x: p.x + (col - (inRow - 1) / 2) * gap, y });
     }
+    return out;
   }
-
-  // DARK — clusters of 8 (a ringed octet); clusters orbit the tower as count grows.
-  function formationClusters(p, n, L) {
-    const gap = dayElfGap();
-    const clusterCount = Math.ceil(n / 8);
-    const orbit = CONFIG.PORTAL.radius + gap * 1.2;
+  // DARK — clusters of 8 (a ringed octet) orbiting the tower as count grows.
+  function slotsClusters(p, n) {
+    const gap = dayElfGap(), clusterCount = Math.ceil(n / 8), orbit = CONFIG.PORTAL.radius + gap * 1.2, out = [];
     for (let c = 0; c < clusterCount; c++) {
-      // cluster center placed evenly around the tower
-      const ca = (2 * Math.PI * c) / Math.max(1, clusterCount) - Math.PI / 2;
-      const cx = p.x + Math.cos(ca) * orbit;
-      const cy = p.y + Math.sin(ca) * orbit;
-      const here = Math.min(8, n - c * 8);
-      for (let i = 0; i < here; i++) {
-        const a = (2 * Math.PI * i) / here;
-        drawElfAt(cx + Math.cos(a) * gap * 0.7, cy + Math.sin(a) * gap * 0.7, p.key, L);
-      }
+      const ca = (2 * Math.PI * c) / Math.max(1, clusterCount) - Math.PI / 2, cx = p.x + Math.cos(ca) * orbit, cy = p.y + Math.sin(ca) * orbit, here = Math.min(8, n - c * 8);
+      for (let i = 0; i < here; i++) { const a = (2 * Math.PI * i) / here; out.push({ x: cx + Math.cos(a) * gap * 0.7, y: cy + Math.sin(a) * gap * 0.7 }); }
     }
+    return out;
   }
-
-  // RANGER — one growing circular blob, packed via a sunflower/phyllotaxis spiral.
-  function formationBlob(p, n, L) {
-    const gap = dayElfGap();
-    const golden = Math.PI * (3 - Math.sqrt(5));
-    const base = CONFIG.PORTAL.radius + gap * 0.3;
+  // RANGER — one growing circular blob (sunflower/phyllotaxis spiral).
+  function slotsBlob(p, n) {
+    const gap = dayElfGap(), golden = Math.PI * (3 - Math.sqrt(5)), base = CONFIG.PORTAL.radius + gap * 0.3, out = [];
     for (let i = 0; i < n; i++) {
-      const radius = base + gap * 0.62 * Math.sqrt(i);
-      const a = i * golden;
-      const y = p.y + Math.sin(a) * radius;
+      const radius = base + gap * 0.62 * Math.sqrt(i), a = i * golden, y = p.y + Math.sin(a) * radius;
       if (y > VH - 10) continue;
-      drawElfAt(p.x + Math.cos(a) * radius, y, p.key, L);
+      out.push({ x: p.x + Math.cos(a) * radius, y });
     }
+    return out;
   }
 
   /* One tiny elf: a colored cloaked figure with a head. Cheap to draw en masse. */
@@ -2243,7 +2245,7 @@
   // END DAY → NIGHT: lock this day's assignments and send elves away (§14 step 7).
   function beginNight() {
     state.dayWalkers = [];                                  // v0.9: stop any in-flight task travel — night takes over
-    for (const p of state.portals) { p._incoming = 0; p._outgoing = 0; }
+    for (const p of state.portals) snapFormation(p);        // settle the loose formation (finalize any in-flight day animation)
     for (const p of state.portals) {
       for (const a of p.assignments) {
         const nights = a.task.days - 1;            // 0 = back by dusk to defend tonight
@@ -2379,6 +2381,10 @@
       }
       p.away = staying;
     }
+
+    // v0.9: settle each portal's loose formation to its base (loose − those still marching home);
+    // the returning columns then animate their elves in, emerging from the center to their slots.
+    for (const p of state.portals) snapFormation(p);
 
     // Sweep orphaned scaffolds: a still-"building" tower whose build assignment no longer
     // exists (e.g. an old cancelled build from before the cancel-also-removes-tower fix)
