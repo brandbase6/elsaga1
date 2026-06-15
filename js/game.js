@@ -846,7 +846,13 @@
       const home = p.elves.filter((e) => !e.exiting), slots = formationSlots(p, home.length);
       home.forEach((e, i) => { const s = slots[i] || { x: p.x, y: p.y }; e.tx = s.x; e.ty = s.y; });
       for (const e of p.elves) {
-        const tx = e.exiting ? p.x : e.tx, ty = e.exiting ? p.y : e.ty;
+        if (e.exiting && e.path) {   // TOWER-bound: follow the gate-routed polyline, then vanish (or run onArrive) at the end
+          e.traveled = (e.traveled || 0) + SP * dt;
+          if (e.traveled >= e.totalLen) { if (e.onArrive) e.onArrive(); e._gone = true; }
+          else { const pa = pointAlong(e.path, e.segLens, e.traveled); e.x = pa.x; e.y = pa.y; }
+          continue;
+        }
+        const tx = e.exiting ? p.x : e.tx, ty = e.exiting ? p.y : e.ty;   // task leave → portal center; settling → slot
         const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy), step = SP * dt;
         if (d <= step) { e.x = tx; e.y = ty; if (e.exiting) e._gone = true; } else { e.x += (dx / d) * step; e.y += (dy / d) * step; }
       }
@@ -865,6 +871,31 @@
     ensureElves(p);
     const L = p.legion;
     for (const e of p.elves) drawElfAt(e.x, e.y, p.key, L);
+  }
+
+  // Polyline TAIL from the wall to a tower: a NORTH tower routes through the gate nearest the tower,
+  // up that lane, then across at the tower's row; a SOUTH tower (Dark / base) goes straight.
+  function towerPathTail(tower) {
+    const W = CONFIG.ZONES.wall;
+    if (tower.y >= W.y0) return [{ x: tower.x, y: tower.y }];
+    const gate = state.gates.reduce((b, g) => Math.abs(g.x - tower.x) < Math.abs(b.x - tower.x) ? g : b, state.gates[0]);
+    return [{ x: gate.x, y: W.y1 + 40 }, { x: gate.x, y: W.y0 - 40 }, { x: gate.x, y: tower.y }, { x: tower.x, y: tower.y }];
+  }
+  // Send the `count` loose elves CLOSEST to the portal off to a tower: each walks (gate-routed, from
+  // wherever it stands) to the tower center, then vanishes — or runs `onArrive` (guard-assign uses it
+  // to spawn the guard ring). The caller already debited the committed loose; tagging these as
+  // path-exiters keeps the formation reconcile from also sending them to the portal center.
+  function sendLooseToTower(portal, count, tower, onArrive) {
+    ensureElves(portal);
+    const cand = portal.elves.filter((e) => !e.exiting).sort((a, b) => dist(a.x, a.y, portal.x, portal.y) - dist(b.x, b.y, portal.x, portal.y));
+    const tail = towerPathTail(tower), n = Math.min(count, cand.length);
+    for (let i = 0; i < n; i++) {
+      const e = cand[i], path = [{ x: e.x, y: e.y }, ...tail], segLens = [];
+      let totalLen = 0;
+      for (let j = 0; j < path.length - 1; j++) { const L = Math.hypot(path[j + 1].x - path[j].x, path[j + 1].y - path[j].y) || 0.001; segLens.push(L); totalLen += L; }
+      e.exiting = true; e.path = path; e.segLens = segLens; e.totalLen = totalLen; e.traveled = 0; e.onArrive = onArrive || null;
+    }
+    ensureDayLoop();
   }
 
   // spacing between idle elf figures — scales with the sprite size (falls back to ~20 for
@@ -1450,6 +1481,7 @@
     if (take < 1) { showBanner('No loose Ranger elves to send.'); cancelRangerGuard(); return; }
     t.rangerGuard = cur + take;
     r.loose -= take;
+    sendLooseToTower(r, take, t);   // v0.9: rangers walk (gate-routed) to the tower and vanish inside (they appear at night)
     state.rangerGuarding = false;
     document.getElementById('placeCancel').style.display = 'none';
     hideBanner();                                          // no "filled" confirmation — just do it
@@ -1488,7 +1520,7 @@
     for (const t of rangerGuardEligibleTowers()) {
       if (remaining <= 0) break;
       const take = Math.min(CAP - (t.rangerGuard || 0), remaining);
-      if (take > 0) { towersHit++; if (!dryRun) t.rangerGuard = (t.rangerGuard || 0) + take; remaining -= take; }
+      if (take > 0) { towersHit++; if (!dryRun) { t.rangerGuard = (t.rangerGuard || 0) + take; sendLooseToTower(portal, take, t); } remaining -= take; }
     }
     const placed = want - remaining;
     if (!dryRun) portal.loose -= placed;
@@ -1792,6 +1824,7 @@
     };
     state.towers.push(tower);
     portal.loose -= cost;
+    sendLooseToTower(portal, cost, tower);   // v0.9: the build crew walks (gate-routed) to the tower and vanishes inside
     const pl = state.placing;
     pl.placedIds.push(tower.id); pl.refundLoose += cost; pl.placed++;   // track for batch cancel/refund
     if (instant) {
@@ -2160,6 +2193,7 @@
         const take = Math.min(n, pp.loose);
         pp.loose -= take;
         tower[field] += take;
+        if (field === 'garrison') sendLooseToTower(pp, take, tower);   // v0.9: walk (gate-routed) to the tower and vanish inside
         renderHUD();
         // QoL: close the tower menu when told to (tower filled) OR when the loose pool is now
         // empty (nothing left to send) — saves the extra click.
@@ -4198,6 +4232,6 @@
   window.EL = { state, draw, renderHUD, openSheet, openTowerSheet, openGateSheet, openMarketSheet, openStatsSheet, openShrineSheet, buyBlessing, buyMarketBonus, shrineUnlocked, dropFlag, liftFlag, deployOut, outDeployValid, armRangerGuard, beginNight, endNight, CONFIG,
                 Music, showScreen, startIntro, runIntroSequence, skipIntro, goToMenu, newGame, freshGameState,
                 saveGame, loadGame, deleteSave, hasSave, serializeState, openSettingsSheet, showVictory, showDefeat,
-                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, openTacticianSheet, choosePath, tacticianUnlocked, guardCap, spawnLeavingWalker, spawnReturningWalker, ensureDayLoop, confirmPlacement, openStepper, renderStepper, cancelPlacement,
+                buildForest, FOREST, buildTown, TOWN, openTimeBlessingSheet, timeBlessingUnlocked, timeBlessingActive, timeBlessingConsumed, openTacticianSheet, choosePath, tacticianUnlocked, guardCap, spawnLeavingWalker, spawnReturningWalker, ensureDayLoop, sendLooseToTower, towerPathTail, confirmPlacement, openStepper, renderStepper, cancelPlacement,
                 _test: { wallSolidAt, resolveCollision, combatTick, solidStructures, towerToAttack, updateGates, aggroOnTower, placementValid, buyMarketBonus, mkt, towerAura, legionHpMult, legionDmgMult, assignRangerGuard, armRangerGuard, applyBleed, updateDayWalkers } };  // tinker in console
 })();
