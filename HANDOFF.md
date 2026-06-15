@@ -2,9 +2,9 @@
 
 *A living handoff so any new session can pick up exactly where we left off. Read this top-to-bottom and you'll know what this is, how it's built, what's done, what's next, and how we work together.*
 
-**Last locked:** tag **`v0.8`** (2026-06-13) — a **balance overhaul + new legion abilities** layer on top of the v0.7 Phaser-port milestone. See **§8** for the full v0.8 change list. v0.8 was built on its own `v0.8` git branch (kept isolated so v0.7 stays a clean fallback); `v0.7` (`c39d4b1`) remains the prior locked snapshot and is fully restorable. The remaining *port* phase is still **Capacitor/iOS packaging** (Phase 5, see end).
+**Last locked:** tag **`v0.9`** (2026-06-14) — the **environment ART layer + living elf-movement system**. The board's field/lanes/wall/gates/forest/houses/town-floor are now real PNG art (with code-cast shadows, day-open gates), and the elves *walk* everywhere — out of portals to tasks (off the map and back), and to their towers — instead of popping. See **§9** for the full v0.9 change list. Built on its own `v0.9` branch; prior locks `v0.8` (`f4d9569`) and `v0.7` (`c39d4b1`) remain fully restorable. The remaining *port* phase is still **Capacitor/iOS packaging** (Phase 5, see end).
 
-> **v0.7 (prior milestone):** the complete v0.6 game running inside a Phaser 3 shell, PLUS top-down character sprites, three late-game enemies (War Caravan / Red Devil swarm / Boss Troll), and a QoL pass.
+> **Priors:** **v0.8** = balance overhaul + new legion abilities (Soldier bleed, Dark Doom Mark, Master Elf Tactician Path) — see §8. **v0.7** = the Phaser-port milestone (full v0.6 game in the shell + sprites + 3 late-game enemies + QoL).
 
 ---
 
@@ -145,10 +145,28 @@ Tunables in `CONFIG.TACTICIAN`. The choice is stored in `state.tacticianPath` an
 
 ---
 
+## 9. v0.9 — ENVIRONMENT ART + LIVING ELF MOVEMENT (locked `v0.9`, 2026-06-14)
+
+All on the `v0.9` branch. Two big threads: (A) replace the procedurally-drawn world with PNG art, and (B) make the loose elves persistent "little dudes" that walk instead of pop. Almost everything is in `js/game.js`; assets live in `img/env/`.
+
+### A. Environment art layer (`ENV` loader in game.js)
+- **Assets** (full-board **1080×1920** transparent PNGs, each drawn at 0,0 — alignment is baked into the art): `field`, `lanes`, `pebblefloor` (town floor), `houses`, `walls` (note plural filename, mapped to key `wall`), `gate1/2/3` + `gate1_open/2_open/3_open`, `forest`. The `ENV` loader (a small IIFE) preloads them and exposes `ready(k)`/`img(k)`.
+- **Per-layer procedural FALLBACK:** every layer independently falls back to its old procedural draw until its PNG loads (or if missing), so the game is fully playable with no art and improves as pieces arrive. Same philosophy as the unit sprites.
+- **Code-cast shadows, PRE-RENDERED once per layer** to an offscreen canvas at load (zero per-frame blur cost), via the `SHADOW` recipe map in the loader (`ENV.img()` returns the shadowed version transparently): **forest** = thick dark inner-edge halo (blur 26, ×2 passes, no offset); **wall + gates** = soft cast NORTH (offset −12); **houses** = light + tight (≈ the button box-shadow). field/lanes/pebblefloor get none.
+- **Layering / behavior:** field → pebble floor (over the gold base) → houses (below units) → lanes → forest (over units) → **wall + gates as the TOP layer** (above forest AND units, so the structure covers the fight at the gate line; the gate PNG's transparent center slit shows some action). Gates draw BEHIND the wall (open day-doors tuck behind the stone pillars), are **open by day / closed at night**, and a destroyed gate draws no art (open breach). HP bars on top. Procedural `drawTown` now serves the houses; `drawWallAndGates`/`drawWallRoof` env paths no-op in favor of `drawEnvWalls`.
+
+### B. Living elf movement (persistent formation entities)
+The loose pool is no longer stateless — each portal has `p.elves` (entities with `{x,y}` that ease toward formation slots) and each tower has `t.guards` (the guard ring). A per-frame **reconcile** in `updateFormations` (driven by the day rAF loop, kept alive by `formationsMoving()`) nudges the entity lists toward the true counts; a snap (`snapFormation`/`snapTowerGuards`) settles them at dawn/dusk/load. Entities are **cosmetic** (not serialized; committed `loose`/`assigned`/`garrison` stay the source of truth, so saves are correct).
+- **Task travel:** assigning a LEVEL task spawns a **two-file marching column** that FORMS OUT of the portal center rank-by-rank while the loose pool (formation + number badge, via `shownLoose = loose − _incoming + _outgoing`) depletes in real time; the column marches off the map toward the task's exit point (`CONFIG.TASK_EXIT`, fixed speed `CONFIG.TASK_TRAVEL_SPEED`), drawn UNDER the forest/wall, removed only once the tail is off-screen (no pop). 1- & 2-night tasks **walk back in at dawn** and are absorbed into the pool as each elf lands. **Rangers dogleg through the left gate** (`gate1`); the walker follows a **polyline** (`pointAlong`), other tasks go straight.
+- **Tower walks:** build / Add-Garrison / Ranger-Guard / legion-Guard all `sendLooseToTower()` — the closest loose elves walk (gate-routed via `towerPathTail`: NORTH towers go through the nearest gate, up the lane, across at the tower's row; SOUTH/Dark towers straight) to the tower center and vanish inside. **Guard-assign** additionally re-emerges the elves from the tower center into the guard ring (joining existing guards, who shuffle) — coupled via `guardsIncoming(towerId)` so a guard only appears as its loose elf lands.
+
+---
+
 ## ⭐ VERSION CHECKPOINTS (Brandon's locked snapshots)
 
 | Version | Git tag | What it is |
 |---|---|---|
+| **v0.9** | `v0.9` | **Environment ART layer + living elf movement.** The board is now real PNG art from `img/env/` (field, lanes, pebble town floor, houses, wall, gates incl. day-open variants, forest) drawn as full-board overlays with **code-cast shadows** (forest inner-edge, wall north-cast, light house) and correct layering (wall+gates ON TOP, gate slit shows the fight; gates open by day). The elves are now **persistent entities that WALK** everywhere instead of popping: task elves form out of the portal in two-file columns and march off-map (Rangers route through the left gate), return at dawn; loose pools fill/deplete in real time; and build / garrison / Ranger-guard / legion-guard elves walk (gate-routed) to their towers — guards re-emerge from the tower center into the ring. Each layer/animation has a procedural fallback. Full detail in **§9**. |
 | **v0.8** | `v0.8` | **Balance overhaul + new legion abilities** (built on the `v0.8` branch). Unified enemy HP/dmg night-scaling (one 2×→75× curve), enemy base HP ×2, legion-level scaling **+1%/lvl** for HP & dmg (elves/towers/portal nexus; gates scale with Ranger level), portal recurve (max **150**/activation, L9–L10 disabled), tower-point budget **150→90** (Dark tower 2→2.5 pts), guard caps cut (soldier 40→25, high 25→15), Market reworked (now grants **+HP**, no free portal levels; full track +100% dmg/+100% HP/+50% spd), Shrine per-use **1%→0.5%**, **one-use** Time Blessing unlocking at Shrine threshold (300), cheaper+bigger Archer towers. **NEW abilities:** Soldier "Open Wounds" bleed, Dark "Doom Mark" curse, and the "Master Elf Tactician Path" endgame fork. Full detail in **§8**. |
 | **v0.7** | `v0.7` | **Phaser port milestone.** Full v0.6 game running in a Phaser 3 shell (no-build), + top-down character sprites (day & combat, rotate-to-face, idle/attack), + 3 new late-game enemies (War Caravan, Red Devil swarm, Boss Troll, explosion FX, night 20–30 schedule), + QoL (auto-close menus, Ranger Guard slider, flush tower placement, Shrine/Market tap+menu fixes, top-down Market tent). iOS-friendly audio + v0.6 save format. *Remaining: Phase 5 Capacitor/iOS.* |
 
