@@ -200,7 +200,7 @@
   // is fully playable with no art, and improves as each piece arrives. gate1/2/3 = left/center/right.
   const ENV = (function () {
     // internal key → actual filename in img/env/ (the wall file is "walls.png", plural)
-    const FILES = { field: 'field', lanes: 'lanes', houses: 'houses', wall: 'walls',
+    const FILES = { field: 'field', lanes: 'lanes', pebblefloor: 'pebblefloor', houses: 'houses', wall: 'walls',
                     gate1: 'gate1', gate2: 'gate2', gate3: 'gate3',
                     gate1_open: 'gate1_open', gate2_open: 'gate2_open', gate3_open: 'gate3_open',   // day art: gates stand open
                     forest: 'forest' };
@@ -354,6 +354,7 @@
     g = ctx.createLinearGradient(0, Z.base.y0, 0, Z.base.y1);
     g.addColorStop(0, T.baseTop); g.addColorStop(1, T.baseBot);
     ctx.fillStyle = g; ctx.fillRect(0, Z.base.y0, VW, Z.base.y1 - Z.base.y0);
+    if (ENV.ready('pebblefloor')) ctx.drawImage(ENV.img('pebblefloor'), 0, 0, VW, VH);   // env town floor — over the gold base, UNDER the houses/units
     drawTown();           // god's-eye city rooftops along the base edges (decor, under units)
 
     drawLanes();
