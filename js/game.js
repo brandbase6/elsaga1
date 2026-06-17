@@ -92,12 +92,20 @@
     ctx.fillStyle = color; ctx.fillText(str, x, y);
   }
 
-  function hpBar(cx, topY, w, h, frac, goodCol, badCol) {
-    const x = cx - w / 2;
-    ctx.fillStyle = CONFIG.THEME.hpBack; roundRect(x - 3, topY - 3, w + 6, h + 6, 5); ctx.fill();
-    ctx.fillStyle = '#3a3a3a'; roundRect(x, topY, w, h, 4); ctx.fill();
-    ctx.fillStyle = frac > 0.5 ? goodCol : badCol;
-    roundRect(x, topY, Math.max(0, w * frac), h, 4); ctx.fill();
+  // Health bars are DEFERRED into a queue and flushed (flushHpBars) as the very LAST canvas layer —
+  // above all units/wall/forest AND above the night filter — so a unit never buries its own bar and
+  // bars stay readable behind the wall / untinted at night. (Only the HTML UI sits above them.)
+  let hpBarQueue = [];
+  function hpBar(cx, topY, w, h, frac, goodCol, badCol) { hpBarQueue.push([cx, topY, w, h, frac, goodCol, badCol]); }
+  function flushHpBars() {
+    for (const [cx, topY, w, h, frac, goodCol, badCol] of hpBarQueue) {
+      const x = cx - w / 2;
+      ctx.fillStyle = CONFIG.THEME.hpBack; roundRect(x - 3, topY - 3, w + 6, h + 6, 5); ctx.fill();
+      ctx.fillStyle = '#3a3a3a'; roundRect(x, topY, w, h, 4); ctx.fill();
+      ctx.fillStyle = frac > 0.5 ? goodCol : badCol;
+      roundRect(x, topY, Math.max(0, w * frac), h, 4); ctx.fill();
+    }
+    hpBarQueue.length = 0;
   }
 
   function hexToRGBA(hex, a) {
@@ -377,6 +385,7 @@
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
     if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
     // counter on TOP of it (and the trees). (Day counter + resources are the HTML UI overlay.)
+    flushHpBars();   // ALL health bars — the very TOP canvas layer, above units/wall AND the night filter (only the HTML UI sits higher)
     if (state.phase === 'day' && !state.combat) ensureDayLoop();   // kick the day animation loop if elves need to walk
   }
 
