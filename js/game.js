@@ -328,11 +328,16 @@
   /* --- NIGHT cast: during a night FIGHT, a dark-blue tint dims the whole map to read as night.
      Drawn as the last CANVAS layer (the HTML HUD stays above it). --- */
   const NIGHT = {
-    tint: 'rgba(12,18,48,0.46)',          // dark-blue overlay strength/colour (night-fight cast)
+    tint: 'rgb(70, 110, 225)',   // VIVID blue — multiplied over the scene → a rich blue night (keeps contrast, not a flat grey wash)
+    strength: 0.85,              // how strongly the multiply applies (globalAlpha; 1 = full). Lower = lighter night.
   };
   function drawNightOverlay() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';   // multiply blue → dims warm tones, keeps the blue channel bright = vibrant night
+    ctx.globalAlpha = NIGHT.strength;
     ctx.fillStyle = NIGHT.tint;
     ctx.fillRect(0, 0, VW, VH);
+    ctx.restore();
   }
 
   /* --- Draw the whole board --- */
