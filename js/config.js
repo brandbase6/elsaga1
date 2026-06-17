@@ -258,6 +258,11 @@ const CONFIG = {
       // the target so the hit ignores walls/buildings/units in between (§9.4 fire-from-cover).
       ranger:  { hp: 300, mode: 'ranged', dmg: 22, rate: 1.5, range: 520, projSpeed: 700, speed: 95, color: '#2e2e2e', skyStrike: true },
     },
+    // Ranger sky-arrows: arch WAY up and rain straight down on the target's head (clears all
+    // obstructions, any distance). `flameChance` of shots carry a bright orange flaming tip — random
+    // so the variance sprinkles organically through a volley (not strictly every Nth). Arrows are
+    // thin black; drawn ABOVE the wall/forest + night filter so they pop. Tunable.
+    rangerSky: { height: 680, speedMul: 1.7, flameChance: 0.2, arrowLen: 30 },
 
     // Tower attacks (§12). Base = 2 garrison; +15% dmg per extra garrison.
     towerAtk: {

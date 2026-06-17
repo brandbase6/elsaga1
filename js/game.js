@@ -348,6 +348,32 @@
     ctx.restore();
   }
 
+  // Projectiles — drawn ABOVE the wall/forest AND the night filter so arrows clear obstructions and
+  // flaming tips stay bright at night. Ranger sky-arrows render as thin black arrows pointing along
+  // their fall; ~1-in-5 carry a glowing orange flame tip. Everything else stays a small dot.
+  function drawProjectiles() {
+    const S = state.combat; if (!S) return;
+    for (const pr of S.projectiles) {
+      if (!pr.arrow) { ctx.fillStyle = pr.color; ctx.beginPath(); ctx.arc(pr.x, pr.y, 4, 0, Math.PI * 2); ctx.fill(); continue; }
+      let dx = pr.tgt ? pr.tgt.x - pr.x : 0, dy = pr.tgt ? pr.tgt.y - pr.y : 1;
+      const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;                       // travel direction (points where it's heading)
+      const tx = pr.x, ty = pr.y, len = pr.len || 30;
+      ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(tx - dx * len, ty - dy * len); ctx.lineTo(tx, ty); ctx.stroke();   // shaft
+      const px = -dy, py = dx, hb = 6, hl = 11;                                  // arrowhead barbs
+      ctx.beginPath();
+      ctx.moveTo(tx, ty); ctx.lineTo(tx - dx * hl + px * hb, ty - dy * hl + py * hb);
+      ctx.moveTo(tx, ty); ctx.lineTo(tx - dx * hl - px * hb, ty - dy * hl - py * hb);
+      ctx.stroke();
+      if (pr.flame) {                                                            // glowing orange tip (bright at night)
+        ctx.save(); ctx.shadowColor = '#ff8a1e'; ctx.shadowBlur = 16;
+        ctx.fillStyle = '#ff8a1e'; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffe07a'; ctx.beginPath(); ctx.arc(tx, ty, 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
   /* --- Draw the whole board --- */
   function draw() {
     const T = CONFIG.THEME, Z = CONFIG.ZONES;
@@ -383,7 +409,7 @@
     drawEnvWalls();        // env wall + gates — TOP layer, ABOVE the forest AND the units (gate's transparent slit shows the action below)
     drawCaravan();  // day-only merchant — drawn ABOVE the canopy so the shop stays visible/tappable
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
-    if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
+    if (state.combat) { drawNightOverlay(); drawProjectiles(); drawCombatStatus(); }   // night tint, arrows above it, then the slain
     // counter on TOP of it (and the trees). (Day counter + resources are the HTML UI overlay.)
     flushHpBars();   // ALL health bars — the very TOP canvas layer, above units/wall AND the night filter (only the HTML UI sits higher)
     if (state.phase === 'day' && !state.combat) ensureDayLoop();   // kick the day animation loop if elves need to walk
@@ -3557,10 +3583,15 @@
       // skyStrike (rangers): arrow falls from the sky straight onto the target, so the
       // shot ignores walls/towers/units between shooter and target. We spawn it ABOVE
       // the target and let it home in — visually a top-down plunge, mechanically un-blockable.
-      const origin = st.skyStrike
-        ? { x: tgt.x, y: tgt.y - 240, sky: true }   // start high above the target
-        : { x: f.x, y: f.y };
-      state.combat.projectiles.push({ x: origin.x, y: origin.y, tgt, dmg, speed: st.projSpeed, color: st.color, sky: !!origin.sky });
+      if (st.skyStrike) {
+        // Ranger sky-arrow: spawn WAY up directly above the target → rains straight down on its head,
+        // clearing every obstruction. Thin black arrow; ~flameChance carry a bright flaming tip.
+        const RS = C.rangerSky || { height: 680, speedMul: 1.7, flameChance: 0.2, arrowLen: 30 };
+        state.combat.projectiles.push({ x: tgt.x, y: tgt.y - RS.height, tgt, dmg, speed: st.projSpeed * RS.speedMul,
+          color: '#0c0c0c', sky: true, arrow: true, len: RS.arrowLen, flame: Math.random() < RS.flameChance });
+      } else {
+        state.combat.projectiles.push({ x: f.x, y: f.y, tgt, dmg, speed: st.projSpeed, color: st.color });
+      }
     } else {
       tgt.hp -= dmg;                                   // melee + hitscan mages = instant
       state.combat.flashes.push({ x1: f.x, y1: f.y, x2: tgt.x, y2: tgt.y, life: 0.1, color: st.color });
@@ -3933,10 +3964,8 @@
       }
     }
 
-    // projectiles
-    for (const pr of S.projectiles) {
-      ctx.fillStyle = pr.color; ctx.beginPath(); ctx.arc(pr.x, pr.y, 4, 0, Math.PI * 2); ctx.fill();
-    }
+    // projectiles are drawn by drawProjectiles() AFTER the night filter (above the wall/forest) so
+    // arrows clear obstructions and flaming tips stay bright at night.
 
     // explosion bursts (devil suicide + boss hammer) — the Explosion sprite, fading over ~0.5s
     for (const x of (S.explosions || [])) {
