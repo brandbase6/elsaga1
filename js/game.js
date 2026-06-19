@@ -369,7 +369,8 @@
     const S = state.combat; if (!S) return;
     for (const pr of S.projectiles) {
       if (!pr.arrow) { ctx.fillStyle = pr.color; ctx.beginPath(); ctx.arc(pr.x, pr.y, 4, 0, Math.PI * 2); ctx.fill(); continue; }
-      let dx = pr.tgt ? pr.tgt.x - pr.x : 0, dy = pr.tgt ? pr.tgt.y - pr.y : 1;
+      const gx = pr.orphan ? pr.lx : (pr.tgt ? pr.tgt.x : pr.x), gy = pr.orphan ? pr.ly : (pr.tgt ? pr.tgt.y : pr.y + 1);
+      let dx = gx - pr.x, dy = gy - pr.y;
       const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
       const len = pr.len || 26;
       ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = 1.5; ctx.lineCap = 'butt';
@@ -3698,10 +3699,15 @@
   function updateProjectiles(dt) {
     const S = state.combat;
     for (const pr of S.projectiles) {
-      if (!pr.tgt || pr.tgt.hp <= 0) { pr.dead = true; continue; }
-      const d = dist(pr.x, pr.y, pr.tgt.x, pr.tgt.y);
-      if (d <= 10) { pr.tgt.hp -= pr.dmg; if (pr.srcTower) aggroOnTower(pr.tgt, pr.srcTower); if (pr.bleed) applyBleed(pr.tgt, pr.dmg); pr.dead = true; }
-      else { const k = (pr.speed * dt) / d; pr.x += (pr.tgt.x - pr.x) * k; pr.y += (pr.tgt.y - pr.y) * k; }
+      // Target died → ORPHAN the arrow: keep falling to its last spot to finish the animation (lands
+      // on the ground, deals NO damage). Otherwise home in on the live target normally.
+      if (!pr.orphan && (!pr.tgt || pr.tgt.hp <= 0)) { pr.orphan = true; pr.lx = pr.tgt ? pr.tgt.x : pr.x; pr.ly = pr.tgt ? pr.tgt.y : pr.y; }
+      const gx = pr.orphan ? pr.lx : pr.tgt.x, gy = pr.orphan ? pr.ly : pr.tgt.y;
+      const d = dist(pr.x, pr.y, gx, gy);
+      if (d <= 10) {
+        if (!pr.orphan) { pr.tgt.hp -= pr.dmg; if (pr.srcTower) aggroOnTower(pr.tgt, pr.srcTower); if (pr.bleed) applyBleed(pr.tgt, pr.dmg); }
+        pr.dead = true;
+      } else { const k = (pr.speed * dt) / d; pr.x += (gx - pr.x) * k; pr.y += (gy - pr.y) * k; }
     }
     S.projectiles = S.projectiles.filter((pr) => !pr.dead);
   }
