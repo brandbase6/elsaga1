@@ -348,6 +348,20 @@
     ctx.restore();
   }
 
+  // Flaming arrow TIPS — drawn ABOVE the night filter (so the fire reads BRIGHT — small but vivid).
+  // The arrow shafts stay in the combat layer behind the wall/gate; only the fire pops on top.
+  function drawArrowFlames() {
+    const S = state.combat; if (!S) return;
+    ctx.save();
+    for (const pr of S.projectiles) {
+      if (!pr.arrow || !pr.flame) continue;
+      ctx.shadowColor = '#ff7b14'; ctx.shadowBlur = 9;
+      ctx.fillStyle = '#ff8a1e'; ctx.beginPath(); ctx.arc(pr.x, pr.y, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.arc(pr.x, pr.y, 1.5, 0, Math.PI * 2); ctx.fill();   // hot core
+    }
+    ctx.restore();
+  }
+
   // Projectiles — drawn in the COMBAT layer (BEHIND the wall/gate/forest). Ranger sky-arrows are a
   // simple thin black line pointing along their fall (no arrowhead); ~1-in-5 carry a small orange
   // fire dot. Kept deliberately cheap (no glow / no head) so big volleys stay light. Else a dot.
@@ -358,15 +372,8 @@
       let dx = pr.tgt ? pr.tgt.x - pr.x : 0, dy = pr.tgt ? pr.tgt.y - pr.y : 1;
       const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
       const len = pr.len || 26;
-      ctx.save();
-      // SUBTLE glow (way less than before) — a soft light halo so the thin line reads on the dark
-      // night; flaming arrows get a small warm glow instead.
-      ctx.shadowColor = pr.flame ? 'rgba(255,150,40,0.9)' : 'rgba(255,245,210,0.6)';
-      ctx.shadowBlur = pr.flame ? 6 : 3;
       ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = 1.5; ctx.lineCap = 'butt';
-      ctx.beginPath(); ctx.moveTo(pr.x - dx * len, pr.y - dy * len); ctx.lineTo(pr.x, pr.y); ctx.stroke();   // thin shaft only
-      if (pr.flame) { ctx.fillStyle = '#ff9a32'; ctx.beginPath(); ctx.arc(pr.x, pr.y, 2.2, 0, Math.PI * 2); ctx.fill(); }   // small fire tip
-      ctx.restore();
+      ctx.beginPath(); ctx.moveTo(pr.x - dx * len, pr.y - dy * len); ctx.lineTo(pr.x, pr.y); ctx.stroke();   // thin shaft only — the bright fire tip is drawn ABOVE the night filter (drawArrowFlames)
     }
   }
 
@@ -405,7 +412,7 @@
     drawEnvWalls();        // env wall + gates — TOP layer, ABOVE the forest AND the units (gate's transparent slit shows the action below)
     drawCaravan();  // day-only merchant — drawn ABOVE the canopy so the shop stays visible/tappable
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
-    if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
+    if (state.combat) { drawNightOverlay(); drawArrowFlames(); drawCombatStatus(); }   // night tint, then BRIGHT arrow fire tips above it, then the slain
     // counter on TOP of it (and the trees). (Day counter + resources are the HTML UI overlay.)
     flushHpBars();   // ALL health bars — the very TOP canvas layer, above units/wall AND the night filter (only the HTML UI sits higher)
     if (state.phase === 'day' && !state.combat) ensureDayLoop();   // kick the day animation loop if elves need to walk
