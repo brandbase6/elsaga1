@@ -358,9 +358,15 @@
       let dx = pr.tgt ? pr.tgt.x - pr.x : 0, dy = pr.tgt ? pr.tgt.y - pr.y : 1;
       const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
       const len = pr.len || 26;
+      ctx.save();
+      // SUBTLE glow (way less than before) — a soft light halo so the thin line reads on the dark
+      // night; flaming arrows get a small warm glow instead.
+      ctx.shadowColor = pr.flame ? 'rgba(255,150,40,0.9)' : 'rgba(255,245,210,0.6)';
+      ctx.shadowBlur = pr.flame ? 6 : 3;
       ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = 1.5; ctx.lineCap = 'butt';
       ctx.beginPath(); ctx.moveTo(pr.x - dx * len, pr.y - dy * len); ctx.lineTo(pr.x, pr.y); ctx.stroke();   // thin shaft only
       if (pr.flame) { ctx.fillStyle = '#ff9a32'; ctx.beginPath(); ctx.arc(pr.x, pr.y, 2.2, 0, Math.PI * 2); ctx.fill(); }   // small fire tip
+      ctx.restore();
     }
   }
 
