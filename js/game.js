@@ -348,29 +348,19 @@
     ctx.restore();
   }
 
-  // Projectiles — drawn ABOVE the wall/forest AND the night filter so arrows clear obstructions and
-  // flaming tips stay bright at night. Ranger sky-arrows render as thin black arrows pointing along
-  // their fall; ~1-in-5 carry a glowing orange flame tip. Everything else stays a small dot.
+  // Projectiles — drawn in the COMBAT layer (BEHIND the wall/gate/forest). Ranger sky-arrows are a
+  // simple thin black line pointing along their fall (no arrowhead); ~1-in-5 carry a small orange
+  // fire dot. Kept deliberately cheap (no glow / no head) so big volleys stay light. Else a dot.
   function drawProjectiles() {
     const S = state.combat; if (!S) return;
     for (const pr of S.projectiles) {
       if (!pr.arrow) { ctx.fillStyle = pr.color; ctx.beginPath(); ctx.arc(pr.x, pr.y, 4, 0, Math.PI * 2); ctx.fill(); continue; }
       let dx = pr.tgt ? pr.tgt.x - pr.x : 0, dy = pr.tgt ? pr.tgt.y - pr.y : 1;
-      const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;                       // travel direction (points where it's heading)
-      const tx = pr.x, ty = pr.y, len = pr.len || 30;
-      ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(tx - dx * len, ty - dy * len); ctx.lineTo(tx, ty); ctx.stroke();   // shaft
-      const px = -dy, py = dx, hb = 6, hl = 11;                                  // arrowhead barbs
-      ctx.beginPath();
-      ctx.moveTo(tx, ty); ctx.lineTo(tx - dx * hl + px * hb, ty - dy * hl + py * hb);
-      ctx.moveTo(tx, ty); ctx.lineTo(tx - dx * hl - px * hb, ty - dy * hl - py * hb);
-      ctx.stroke();
-      if (pr.flame) {                                                            // glowing orange tip (bright at night)
-        ctx.save(); ctx.shadowColor = '#ff8a1e'; ctx.shadowBlur = 16;
-        ctx.fillStyle = '#ff8a1e'; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ffe07a'; ctx.beginPath(); ctx.arc(tx, ty, 2.4, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
+      const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
+      const len = pr.len || 26;
+      ctx.strokeStyle = '#0c0c0c'; ctx.lineWidth = 1.5; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(pr.x - dx * len, pr.y - dy * len); ctx.lineTo(pr.x, pr.y); ctx.stroke();   // thin shaft only
+      if (pr.flame) { ctx.fillStyle = '#ff9a32'; ctx.beginPath(); ctx.arc(pr.x, pr.y, 2.2, 0, Math.PI * 2); ctx.fill(); }   // small fire tip
     }
   }
 
@@ -409,7 +399,7 @@
     drawEnvWalls();        // env wall + gates — TOP layer, ABOVE the forest AND the units (gate's transparent slit shows the action below)
     drawCaravan();  // day-only merchant — drawn ABOVE the canopy so the shop stays visible/tappable
     drawShrine();   // day-only blessing temple (only once all legions are maxed) — above the canopy
-    if (state.combat) { drawNightOverlay(); drawProjectiles(); drawCombatStatus(); }   // night tint, arrows above it, then the slain
+    if (state.combat) { drawNightOverlay(); drawCombatStatus(); }   // night tint, then the slain
     // counter on TOP of it (and the trees). (Day counter + resources are the HTML UI overlay.)
     flushHpBars();   // ALL health bars — the very TOP canvas layer, above units/wall AND the night filter (only the HTML UI sits higher)
     if (state.phase === 'day' && !state.combat) ensureDayLoop();   // kick the day animation loop if elves need to walk
@@ -3964,8 +3954,7 @@
       }
     }
 
-    // projectiles are drawn by drawProjectiles() AFTER the night filter (above the wall/forest) so
-    // arrows clear obstructions and flaming tips stay bright at night.
+    drawProjectiles();   // arrows/dots — in the combat layer, BEHIND the wall/gate/forest
 
     // explosion bursts (devil suicide + boss hammer) — the Explosion sprite, fading over ~0.5s
     for (const x of (S.explosions || [])) {
